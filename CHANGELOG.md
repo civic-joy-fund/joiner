@@ -2,6 +2,157 @@
 
 Versions are numbered in merge order. The current one is `_BUILD_VERSION` at the top of `js/app.js`, shown in the top bar and logged to the console as `[joiner] vN`. Each version is tagged in git (`v1`, `v2`, …); from v5 on, the **Tag version** GitHub Action does this when the version changes on main.
 
+## v66
+
+- **Fixed: counting Bus Stops by supervisor district put every stop in District 1 or 2.** Joiner picked the stops' `accessibilitymask` column (1 or 2 on nearly every row) as district names, because it matched a few more rows than the stops' locations. Now a column has to name about as many different areas as the rows' locations do, and win by more than 2%, before Joiner uses it instead of the locations. The column menu still lets you choose any column.
+
+## v65
+
+- **SF Layers can show the city's parcels and OpenStreetMap's paths and streets,** once sf-blocks lists them (burritojustice/sf-blocks#100). Parcels come with land use and residential type as chips, in Block Party's colors; OSM with kind (road, footpath, bike path, steps, sidewalk…), highway and surface. Joiner needed no change to list them; this version makes them behave:
+  - Counting parcels counts each lot once, even where its outline crosses tiles (by `mapblklot`). Street sweeping (sf-blocks#99) is counted once per side of a block the same way.
+  - With OpenStreetMap shown, the map's corner credits "© OpenStreetMap contributors", as its license asks.
+- **New in SF Layers from sf-blocks, with no Joiner change:** Street sweeping (when sf-blocks#99 is merged), and WOF Macrohoods and Microhoods in the Neighborhood tab (sf-blocks#98).
+
+## v64
+
+- **Phones no longer show the "Map your data" help card** in the left panel. Load data in the top bar has the same choices.
+- The Load data dialog now says how rows are matched to areas (a column naming them, or a location) and that nothing leaves your browser, which only the card said before.
+- **Fixed: on phones the page was wider than the screen,** because the row of area tabs never wrapped, so the page zoomed out or slid sideways. The tab row now scrolls sideways on its own.
+
+## v63
+
+- **SF Layers in the map key can be folded.** Tap "SF Layers" to fold the section to one line with a dot in each layer's color; tap again to list them.
+- **The list shows one line per layer:** its checkbox, a small strip of its colors, its name and count. Tap a layer's arrow to open its colors (and its "by" choice) below it; several can be open, and "Fold all" closes them. One-color layers have nothing to open.
+- A layer filtered to some values keeps its "only … · show all" line in the list, so a filter isn't hidden.
+- The key remembers whether SF Layers is folded and which layers are open, on each device.
+
+## v62
+
+- **Water in the 1850s** (was Water in 1850–52) has a pill for its surveys: 1850–52 · 1853 · 1857, one at a time, 1850–52 first. 1853 and 1857 cover the northeast waterfront: piers show as land, and 1857 has its wharves, Crissy Field's marsh and Islais Creek. The map key names the year shown.
+
+## v61
+
+- **Water in 1850–52.** SF Layers lists the water from sf-blocks' 1850–52 shoreline survey. Show paints it in the basemap's water color, just above the areas and under the streets, so the land made since then (the Marina, the waterfront, Mission Bay, Islais Creek, India Basin) shows as water. Over today's bay it's the same color, so no edge shows. Turn Areas off and it sits under the basemap's streets the same way. It has no Count button and no categories (it's one area of water).
+- The sea level rise layers (24″ and 66″ with a 100-year storm, and the 108″ zone's edge) show up in SF Layers by themselves once sf-blocks has them.
+
+## v60
+
+- **SF Layers opens tidier.** Each layer is one line: its name, Show | Count, and a short line saying how it's drawn ("colors by kind ▸"). Click that to open its colors and categories; they're folded away until you do. The mark beside each layer shows its first few colors.
+- **One color.** A layer's "as" switch now starts with One color: the whole layer in its own color, no categories, and the key shows just that color. Its chips still filter.
+- **Count turns off from Count.** Click Count ✓ again to stop counting a layer: the areas go back to empty and the layer stays drawn while Show is on.
+- **The key says what's counted.** Above the count, the key names the layer or file the areas are counting ("SF Layer · Large Utility Excavation Permits").
+- **Long names stay in the key.** The key is at most 300 px wide: long values (utility permit purposes) end in "…" with the full text on hover, and a long layer name wraps to two lines.
+- **Reloading keeps a counted layer a layer.** A counted SF layer used to come back after a reload as a plain file, with Count off in SF Layers. Now it comes back counted, under its own name.
+
+## v59
+
+- **Heights in feet or meters.** sf-blocks now stores measurements in meters and says which fields are (storm drains' elevation, `elev_m`). Joiner shows them in feet by default, or meters: the switch is at the bottom of SF Layers ("heights in ft · m") and is remembered in this browser. It applies to the hover popup, the table (the column reads "elev (ft)") and a row's details once a layer is counted.
+- Table filters on those columns still compare the stored meters.
+
+## v58
+
+- **Pick a color for your file's features.** Under Format features → Color by, "One color" now has a row of swatches: red, orange, yellow, green, blue, indigo, violet, aqua, magenta, black and white (Block Party's file colors), plus **Auto**.
+- **Auto stays clear of SF Layers.** It used to be tied to the area palette (orange with Blues), the same orange as the first SF Layer. Now it takes the palette's color only when no SF Layer on the map is drawn in something like it; otherwise the first of orange, blue, magenta, green, aqua… that isn't. With the 1850s shorelines on (green, blue, orange), a dropped file comes in magenta. It changes again if you turn layers on or off; a picked swatch stays.
+
+## v57
+
+- **Hovering a value in the map key highlights it on the map:** the layer's other values fade while the pointer is on it. The chips in the menu do the same.
+- **Layers is now "SF Layers"** (the button, the menu and the map key).
+- **Long lines from your file draw thin.** A shoreline, a route or anything in a MultiLineString used to draw as wide as a street block, and its hover highlight was a wide yellow band over all of it. Now only street-sized lines (one LineString under 1 km) draw wide; the rest draw about 3 px, with a slim yellow highlight a little wider than the line.
+
+## v56
+
+- **Each layer chooses how its categories are drawn**, with an **as** switch in the Layers menu:
+  - **Colors**: a palette of clearly different colors. Pick **Bold** (Okabe–Ito, readable with color blindness), **Soft** or **Dark**; the shoreline also has **Its own** survey colors from sf-blocks. The default when a field has 8 values or fewer.
+  - **Shades**: shades of the layer's own color, as in v55. The default above 8 values (tree genus has 220).
+  - **Shapes**: the layer keeps its one color; points become circles, squares, triangles, diamonds and stars, lines become solid, dashed, dotted, dash-dot and long-dash. The first 5 values get one each, the rest gray. Useful with two point layers on at once.
+  - Values past the palette go gray. Areas use Colors or Shades.
+- **The map key lists each layer's values with counts**, in their colors, shapes or dashes. Click a value to show only it, again for all but it, others to add or drop (the same as the chips, which stay in step). The **by** menu there switches the field. Each layer has a box to hide it without turning it off. Long lists show 8 and "+N more".
+- The style, palette, field and filter are kept per layer in this browser and in snapshots.
+
+## v55
+
+- **Layers menu: Show | Count.** Each layer has one pill with two halves. Show draws it over the areas. Count makes it the data, so the areas are colored by it (and shows it too); a yellow line under it says how many features are counted, and where.
+- **Categories under each layer,** with their counts, in the colors the layer now draws in: the bike network's classes, Muni's services, schools' types, the shoreline's three surveys (in sf-blocks' own colors), and so on. Other layers get shades of their own color.
+- **Click a category** to show only that one; click it again to show all but it; click others to add or drop them. "show all" clears it. While the layer is counted, the same choice narrows the count: it's added to the table as a filter, with **Map only these** on, so you can see or change it there.
+- **Big layers can switch field:** street trees by genus, species, status, site or caretaker; businesses by category or corridor (the "by ▾" menu). Their counts come from sf-blocks' stats files.
+- Street trees are green and businesses orange. The map key notes when a layer shows only some categories. Snapshots keep the category choices.
+
+## v54
+
+- **Big layers as data:** street trees, businesses, building footprints and curbs can now be loaded as the data too. **Use as data** in the Layers menu reads every feature from the layer's tiles at full detail, with a progress bar, then joins them to the areas like a loaded file. Street trees (138,778) take a few seconds.
+  - Trees: one row per tree, with species, genus, size, status and caretaker to filter on in the table.
+  - Businesses: one row per address, with the businesses there stacked in it. The Count is addresses; color by the **Total** of `n` for businesses, or `n_food`, `n_retail`… for one kind.
+  - Kept in the link as `?layerdata=street_trees`.
+
+## v53
+
+- **Layers menu:** a **Layers ▾** button in the top bar lists sf-blocks' city layers, and draws any of them over the areas.
+  - **City layers:** Muni routes, the bike network, Slow Streets, schools, fire and police stations, health care facilities, city-owned land.
+  - **Big layers:** curbs and islands, street trees, businesses, building footprints.
+  - Each one has its own color, a row in the map key, and a box with the record's fields when you hover a feature. Big point layers only draw from zoom 14.
+  - The list comes from sf-blocks itself (`data/layers/index.json`, sf-blocks#50, and `data/tiles/index.json`), so new layers there (storm drains, bus stops, the High Injury Network) show up here without a Joiner change once they're built.
+- **Use as data:** a city layer can be loaded as the data, so its points, lines or areas are counted in the areas like a loaded file (schools by supervisor district, say). It loads as a link (`?url=`), so the result can be shared. Big layers can't yet.
+- **Kept in the link** as `?layers=schools,bike`, and in snapshots.
+
+## v52
+
+- **Airtable with just a token:** paste the token and click Open to see the bases and tables it can read. Tables with more than one view list their views too, so you can pick one. The link box is now **Table or view (optional)**: an Airtable link, or just a path like `app…/tbl…/viw…`, opens that table or view directly. The token box comes first now.
+- **Google Drive** in Load data: Google's own picker, where Joiner can read only the file you pick. A Sheet opens its tab with the most rows, and the dialog lists the other tabs to switch to. Title rows above the column names are skipped. It uses the same settings as Matcher and Block Party (sf-blocks' `matcher/google.json`); `js/google-drive.js` is a copy of sf-blocks' `matcher/google-drive.js`.
+
+## v51
+- **Density in Magma, flipped** by default, as in Block Party: more people is darker, and the lightest class sits quietly next to the clear blocks where no one lives. A palette you picked before is kept; the menu and Flip still change it.
+
+## v50
+Uses the density breaks in sf-blocks #12; until it's merged, census sets fall back to quantiles.
+
+- **Same density scale as Block Party:** 7 classes, each break double the last (5K, 10K, 20K, 40K, 80K, 160K people per sq mi: a log scale), from sf-blocks. Before, quantiles topped out at 40K, so the Mission and the Tenderloin shared a color.
+- **Density colors:** under the density legend, a menu of the Viridis family (Viridis, Magma, Inferno, Plasma, Cividis, Mako, Rocket, Turbo) and **Flip** to run them the other way. Remembered in this browser. Borders use the Area outlines setting, as before.
+- **Hover on census blocks and tracts:** people, homes, and density per sq mi and per sq km ("No one lives here" for parks and water).
+- **No GEOID labels** on census sets (the id is in the hover).
+- **Buttons:** black when on, white when off (Areas, Density, Table, Features, Map only these, Flip); yellow is for what you pick on the map, and the Load data button.
+
+## v49
+Needs sf-blocks #11 (census blocks, and population on the tracts) merged first.
+
+- **Population density on census sets:** choosing Census Blocks 2020 or Census Tracts 2020 colors the areas by people per square mile (2020 Census) right away, in Viridis, in quantiles (the same number of areas per class: density is too skewed for natural breaks). The legend and the area list show the values.
+- **Density button** next to Areas, shown on those sets: on by itself; it goes off when you load data that matches the set (rows joined by GEOID take over the colors), and the button switches either way. New data puts it back to automatic.
+- **Viridis** is also one of the area color choices for your own data.
+- Which field to color by, and how, comes from the set's `choropleth` in sf-blocks, so any set can have one.
+
+## v48
+- **Favicon:** three thin rows (yellow) beside an area (blue). Five points run in an arc through the area: the three inside are black, matched, and the row that crosses into the area is pink; the two outside are hollow yellow rings, like the rows that don't match.
+
+## v47
+- **Favicon:** an area (blue) and a table of two rows (yellow). Five points run in an arc across the area: the three inside are pink, matched, and the row that crosses into the area lights up pink too; the two outside stay dark.
+
+## v46
+- **New boundary sets show up on the next load:** GitHub Pages lets browsers keep files for 10 minutes, which is why a set added to sf-blocks took 5–10 minutes to appear in the Other menu (the version on hover could already be new, while the list of sets wasn't). `region.json` and `VERSION` are now checked with the server every time, and every other sf-blocks file is asked for with the version in its address (`…?v=2026.10.30`), so a new version means fresh files.
+- The Tag version and Refresh sf-blocks copies Actions use `actions/checkout@v5` (Node 24), which ends the Node 20 warning.
+
+## v45
+Includes v44 (#3): merging this brings both to `main`.
+
+- **Uploaded polygons are named better:** the name is now picked for being name-like and readable (`name`, `name_1`, `title`, `district…`) rather than for being unique, and id fields (`objectid`, `fid`, `…_id`) count against. Pieces that share a name (a district in two parts) become one area; pieces with no name are numbered.
+- **"Name areas by"** under the area list, for uploaded sets: pick another field and the areas, labels and matching follow. The note under it says when several pieces were joined.
+- **Built-in sets** are named by the `name` field in sf-blocks' `data/boundaries/sources.json`; the "Add or refresh a boundary set" action there sets it (and can be told which field).
+- **Favicon:** an area (blue circle) with points in it, overlapped by a table (yellow square), the overlap pink; plus 32 px and Apple touch icons.
+- **Backup copies:** `data/sf-blocks.json` lists `data/boundaries/*`, so sets added to sf-blocks are copied too. The **Refresh sf-blocks copies** Action opens a PR each Monday when sf-blocks changed (needs Actions allowed to create pull requests in Settings → Actions → General).
+
+## v44
+Builds on v43 (#1): merge that first.
+
+- **Boundary building moves to sf-blocks:** `scripts/get_layers.mjs` and `config/layers.json` are gone. sf-blocks' `scripts/get_layers.py` builds the same files from its `data/boundaries/sources.json` (burritojustice/sf-blocks#3), byte for byte. The map itself doesn't change.
+- README and notes point there for adding or refreshing a layer.
+
+## v43
+Joiner moves to burritojustice and reads its boundaries from sf-blocks.
+
+- **Boundaries from sf-blocks, live:** the tabs' manifest and every boundary file load from https://burritojustice.github.io/sf-blocks/, using the paths in its `region.json`. If the site can't be reached (or a file is missing there), Joiner uses the copies in this repo, which are sf-blocks 2026.10.27 (`data/sf-blocks.json`). Hovering the logo or the version shows which. `?sfblocks=local` forces the copies.
+- **One list of aliases:** other names for areas come from sf-blocks' `data/aliases.json`, shared with Block Party, instead of `config/layers.json`. Cultural Districts match the same names as before, and Planning neighborhoods now also take "South Bayshore", "Upper Market" and "Treasure Island".
+- **Unbranded:** the burritojustice avatar in place of the Civic Joy Fund logo, and the burritojustice.github.io Protomaps key. Another site's key can be listed in sf-blocks' `region.json`.
+- `scripts/copy_sf_blocks.py` refreshes the copies from a checkout of sf-blocks.
+
 ## v42
 - **Cultural Districts in Other:** San Francisco's 10 Cultural Districts (DataSF, exported 2026-10-25), with each district's designation date on hover. Rows match by district name, and short names work too: "Japantown", "Calle 24", "SoMa Pilipinas", "Castro", "Leather".
 - **A `reference/` folder for public contact lists,** starting with `reference/cultural-districts/contacts.csv`: one row per district, ready to fill in with the lead organization, website, public email and phone, and where each came from. Its README says how to add and check contacts. These are plain files, so other groups can use them without Airtable.

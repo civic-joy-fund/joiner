@@ -1,5 +1,6 @@
 {
-  "_doc": "Boundary layers Joiner can join to. scripts/get_layers.mjs downloads each from DataSF and writes data/boundaries/<id>.geojson plus data/boundaries/index.json. key = feature property rows are joined on; name = label shown in the side panel; keep = properties kept (all others dropped). Neighborhood sets appear in the Neighborhood tab in the order listed here; \"default\": true marks the one it opens with. match = how row values are normalized before matching: stripPrefix (regex, case-insensitive), caseInsensitive, collapseSpace, delimiter (split one cell into several keys, e.g. a multi-select \"1,3\"). nameTemplate (optional) builds the label from properties, e.g. \"District {sup_dist}\". labelTemplate (optional) is the short ID drawn on the map, e.g. \"D{sup_dist}\". labelExtras are extra label lines the map can show for that layer: prop to read, lastWord to keep only the last word, template with {} for the value, default to show it without being picked. localFiles (instead of dataset) builds a layer from GeoJSON already in the repo. In labelExtras, hover shows the line in the hover tooltip and popup, list shows it in the area list, values maps raw values to text. short (optional) is the name shown on a tab when the full label is long. tab \"Other\" puts a layer in the Other menu (the tabs are made from the tab names, in config order; Other is always last, with Upload). regional marks a layer beyond SF: the map zooms to all of it. dissolve {from, by} builds a layer by merging another layer's features that share a property (precincts into districts); the source must be listed first.",
+  "_about": "What each boundary set is and where it comes from: DataSF dataset, join key, name field, fields kept, matching rules. Copied from civic-joy-fund/joiner config/layers.json (2026-10-27, v42); aliases moved to data/aliases.json. 'tab' and the label fields are Joiner's display settings and will move back to Joiner.",
+  "_doc": "Boundary layers Joiner can join to. scripts/get_layers.py downloads each from DataSF and writes data/boundaries/<id>.geojson plus data/boundaries/index.json. key = feature property rows are joined on; name = label shown in the side panel; keep = properties kept (all others dropped). Neighborhood sets appear in the Neighborhood tab in the order listed here; \"default\": true marks the one it opens with. match = how row values are normalized before matching: stripPrefix (regex, case-insensitive), caseInsensitive, collapseSpace, delimiter (split one cell into several keys, e.g. a multi-select \"1,3\"). nameTemplate (optional) builds the label from properties, e.g. \"District {sup_dist}\". labelTemplate (optional) is the short ID drawn on the map, e.g. \"D{sup_dist}\". labelExtras are extra label lines the map can show for that layer: prop to read, lastWord to keep only the last word, template with {} for the value, default to show it without being picked. localFiles (instead of dataset) builds a layer from GeoJSON already in the repo. In labelExtras, hover shows the line in the hover tooltip and popup, list shows it in the area list, values maps raw values to text. short (optional) is the name shown on a tab when the full label is long. tab \"Other\" puts a layer in the Other menu (the tabs are made from the tab names, in config order; Other is always last, with Upload). regional marks a layer beyond SF: the map zooms to all of it. dissolve {from, by} builds a layer by merging another layer's features that share a property (precincts into districts); the source must be listed first.",
   "portal": "https://data.sf.gov",
   "precision": 6,
   "mainlandBbox": [
@@ -142,8 +143,8 @@
       "label": "Who's on First Neighbourhoods (116)",
       "tab": "Neighborhood",
       "localFiles": [
-        "data/wof/neighbourhoods.geojson",
-        "data/wof/neighbourhoods-unverified.geojson"
+        "data/uploads/wof/neighbourhoods.geojson",
+        "data/uploads/wof/neighbourhoods-unverified.geojson"
       ],
       "page": "https://spelunker.whosonfirst.org/id/85922583/descendants/?placetype=neighbourhood",
       "key": "name",
@@ -180,6 +181,54 @@
       "short": "WOF Neighbourhoods"
     },
     {
+      "id": "census_blocks",
+      "label": "Census Blocks 2020",
+      "short": "Census Blocks",
+      "tab": "Other",
+      "dataset": "p2fw-hsrv",
+      "page": "https://data.sf.gov/Geographic-Locations-and-Boundaries/Census-2020-Blocks-for-San-Francisco/p2fw-hsrv",
+      "key": "geoid20",
+      "name": "geoid20",
+      "keep": [
+        "geoid20",
+        "tractce20",
+        "blockce20",
+        "pop20",
+        "housing20",
+        "aland20"
+      ],
+      "pad": {
+        "geoid20": 15,
+        "tractce20": 6,
+        "blockce20": 4
+      },
+      "numbers": [
+        "pop20",
+        "housing20",
+        "aland20"
+      ],
+      "derive": {
+        "density": {
+          "divide": [
+            "pop20",
+            "aland20"
+          ],
+          "times": 2589988.11,
+          "round": 0
+        }
+      },
+      "choropleth": {
+        "prop": "density",
+        "label": "People per sq mi",
+        "palette": "viridis",
+        "source": "2020 Census"
+      , "breaks": [5000, 10000, 20000, 40000, 80000, 160000]},
+      "match": {
+        "caseInsensitive": true,
+        "collapseSpace": true
+      }
+    },
+    {
       "id": "census_tracts",
       "label": "Census Tracts 2020",
       "tab": "Other",
@@ -208,7 +257,50 @@
         "sup_dist_2022"
       ],
       "expectCount": 242,
-      "match": {}
+      "match": {},
+      "rollup": {
+        "from": "census_blocks",
+        "by": "tractce20",
+        "to": "tractce",
+        "sum": [
+          "pop20",
+          "housing20",
+          "aland20"
+        ]
+      },
+      "derive": {
+        "density": {
+          "divide": [
+            "pop20",
+            "aland20"
+          ],
+          "times": 2589988.11,
+          "round": 0
+        }
+      },
+      "choropleth": {
+        "prop": "density",
+        "label": "People per sq mi",
+        "palette": "viridis",
+        "source": "2020 Census"
+      , "breaks": [5000, 10000, 20000, 40000, 80000, 160000]}
+    },
+    {
+      "id": "assessor_blocks",
+      "label": "Assessor Blocks",
+      "short": "Assessor Blocks",
+      "tab": "Other",
+      "dataset": "acdm-wktn",
+      "page": "https://data.sf.gov/Geographic-Locations-and-Boundaries/Parcels-Active-and-Retired/acdm-wktn",
+      "select": "block_num, shape",
+      "where": "active = true",
+      "dissolveBy": "block_num",
+      "key": "block_num",
+      "name": "block_num",
+      "keep": ["block_num", "parts"],
+      "numbers": ["parts"],
+      "nameTemplate": "Block {block_num}",
+      "labelTemplate": "{block_num}"
     },
     {
       "id": "cultural_districts",
@@ -236,17 +328,7 @@
         "stripSuffix": "\\s*(arts\\s*(&|and)\\s*)?cultural\\s+district$",
         "caseInsensitive": true,
         "collapseSpace": true,
-        "delimiter": ",",
-        "aliases": {
-          "Calle 24": "Calle 24 Latino Cultural District",
-          "SoMa Pilipinas": "SoMa Pilipinas Filipino Cultural District",
-          "Filipino Cultural District": "SoMa Pilipinas Filipino Cultural District",
-          "Castro": "Castro LGBTQ Cultural District",
-          "Leather": "Leather & LGBTQ Cultural District",
-          "Sunset Chinese": "Sunset Chinese Cultural District",
-          "Compton's Transgender": "Transgender Cultural District",
-          "African American Arts": "African American Arts & Cultural District"
-        }
+        "delimiter": ","
       },
       "reference": "reference/cultural-districts/"
     },
@@ -429,6 +511,51 @@
         "stripPrefix": "^(bart district|district)\\s*",
         "caseInsensitive": true,
         "delimiter": ","
+      }
+    },
+    {
+      "id": "historic_districts",
+      "label": "Historic Districts",
+      "tab": "Other",
+      "dataset": "63x5-g3m4",
+      "page": "https://data.sf.gov/d/63x5-g3m4",
+      "key": "name_1",
+      "name": "name_1",
+      "keep": [
+        "name_1",
+        "pos_1",
+        "nr",
+        "cr",
+        "a11",
+        "origin",
+        "docname"
+      ],
+      "mergeByKey": true,
+      "match": {
+        "caseInsensitive": true,
+        "collapseSpace": true
+      }
+    },
+    {
+      "id": "community_benefit_district",
+      "label": "Community Benefit Districts",
+      "tab": "Other",
+      "dataset": "c28a-f6gs",
+      "page": "https://data.sf.gov/d/c28a-f6gs",
+      "key": "community_benefit_district",
+      "name": "community_benefit_district",
+      "keep": [
+        "community_benefit_district",
+        "shape__area",
+        "shape__length",
+        "renewed",
+        "contract_duration",
+        "annual_report_latest_year",
+        "revenue"
+      ],
+      "match": {
+        "caseInsensitive": true,
+        "collapseSpace": true
       }
     }
   ]

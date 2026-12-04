@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Joiner · Civic Joy Fund</title>
-<link rel="icon" href="img/civic-joy.png">
+<title>Joiner</title>
+<link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="img/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,18 +16,21 @@
 <body>
 <div class="app">
   <header class="bar">
-    <a class="brand" href="./" title="Civic Joy Fund · Joiner">
-      <img src="img/civic-joy.png" alt="Civic Joy Fund" width="36" height="36">
+    <a class="brand" href="./" title="Joiner">
+      <img src="img/burritojustice.jpg" alt="" width="36" height="36">
       <span>Joiner</span>
     </a>
     <nav class="tabs" id="tabs" aria-label="Boundaries"></nav>
     <div class="bar-toggles" role="group" aria-label="Show on the map">
       <button type="button" class="tog" id="areas-toggle" aria-pressed="true"><i aria-hidden="true"></i>Areas</button>
+      <button type="button" class="tog" id="density-toggle" aria-pressed="false" hidden><i aria-hidden="true"></i>Density</button>
       <button type="button" class="tog" id="table-toggle" aria-pressed="false" hidden title="Show every row in a table below the map"><i aria-hidden="true"></i>Table</button>
       <button type="button" class="tog" id="features-toggle" aria-pressed="true" hidden><i aria-hidden="true"></i>Features</button>
+      <button type="button" class="tog tog-menu" id="layers-toggle" aria-pressed="false" aria-expanded="false" aria-haspopup="true" hidden title="City layers from sf-blocks, drawn over the areas"><i aria-hidden="true"></i>SF Layers<span class="n"></span> <span class="tri" aria-hidden="true">▾</span></button>
     </div>
+    <div class="layers-pop" id="layers-pop" role="menu" hidden></div>
     <div class="bar-actions">
-      <a class="version" id="version" href="https://github.com/civic-joy-fund/joiner/blob/main/CHANGELOG.md" target="_blank" rel="noopener" title="What changed"></a>
+      <a class="version" id="version" href="https://github.com/burritojustice/joiner/blob/main/CHANGELOG.md" target="_blank" rel="noopener" title="What changed"></a>
       <span class="source-chip" id="source-chip" hidden></span>
       <button class="chip-x" id="clear-btn" type="button" hidden title="Remove the loaded file" aria-label="Remove the loaded file">✕</button>
       <button class="btn" id="load-btn" type="button">Load data</button>
@@ -111,16 +116,17 @@
           <button type="button" data-sort="name" aria-pressed="false">A–Z</button>
         </div>
       </div>
+      <div class="field upload-name" id="upload-name-row" hidden>
+        <label for="upload-name">Name areas by</label>
+        <select id="upload-name"></select>
+        <p class="hint" id="upload-name-hint"></p>
+      </div>
       <ol class="area-list" id="area-list"></ol>
     </section>
 
     <details class="card at-card" id="at-card">
       <summary>Airtable <span class="n" id="at-sum"></span></summary>
       <form id="at-form" autocomplete="off">
-        <div class="field">
-          <label for="at-url">View link</label>
-          <input id="at-url" type="text" inputmode="url" spellcheck="false" placeholder="https://airtable.com/app…/tbl…/viw…">
-        </div>
         <div class="field" id="at-token-row">
           <label for="at-token">Personal access token</label>
           <input id="at-token" type="password" spellcheck="false" placeholder="pat…">
@@ -133,8 +139,13 @@
           <p class="at-safe">Treat a token like a password: anyone who has it can read those bases. Keep it out of emails, chats and shared docs. If one gets out, delete it on that same page and make a new one. Joiner keeps it only in this tab until it closes, and sends it only to Airtable.</p>
         </div>
         <p class="hint" id="at-remembered" hidden>Token remembered for this tab. <button class="linkish" id="at-forget" type="button">Forget it</button></p>
+        <div class="field">
+          <label for="at-url">Table or view <span class="why">(optional)</span></label>
+          <input id="at-url" type="text" inputmode="url" spellcheck="false" placeholder="https://airtable.com/app…/tbl…/viw… or app…/tbl…">
+          <p class="hint">A link or a path like <code>app…/tbl…/viw…</code>. Leave it empty to pick from the tables your token can open.</p>
+        </div>
         <div class="at-buttons">
-          <button class="btn small" type="submit" id="at-load">Load from Airtable</button>
+          <button class="btn small" type="submit" id="at-load">Open</button>
           <button class="btn small ghost" type="button" id="at-browse-btn">Show other tables</button>
         </div>
         <div class="at-browse" id="at-browse" hidden></div>
@@ -166,6 +177,7 @@
       <div class="field">
         <label for="row-color">Color by</label>
         <select id="row-color"></select>
+        <div class="row-swatches" id="row-swatches" role="group" aria-label="Color"></div>
         <p class="hint" id="row-color-hint"></p>
         <span class="row-key"><i class="in"></i>placed <i class="out"></i>not placed</span>
       </div>
@@ -298,8 +310,9 @@
   <dialog class="load-dialog" id="load-dialog" aria-labelledby="load-title">
     <form method="dialog" class="ld-close"><button class="toast-x" aria-label="Close">✕</button></form>
     <h3 id="load-title">Load data</h3>
-    <button class="btn" id="ld-file" type="button">Open a file…</button>
-    <p class="hint">CSV, JSON, GeoJSON or a Joiner snapshot. You can also drop a file anywhere on the page.</p>
+    <div class="ld-row ld-buttons"><button class="btn" id="ld-file" type="button">Open a file…</button><button class="btn" id="ld-drive" type="button">Google Drive…</button></div>
+    <p class="hint">CSV, JSON, GeoJSON or a Joiner snapshot. Rows are matched to the areas by a column that names them (district, ZIP, neighborhood) or by location (WKT or latitude/longitude). Nothing leaves your browser. You can also drop a file anywhere on the page. Google Drive opens Google’s own picker: Joiner can read only the file you pick.</p>
+    <div class="ld-tabs" id="ld-tabs" hidden></div>
     <form id="link-form" autocomplete="off">
       <label for="link-url" class="lab">Or from a link</label>
       <div class="ld-row">
@@ -315,12 +328,16 @@
 <script src="https://unpkg.com/maplibre-gl@5.16.0/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/h3-js@4.4.0/dist/h3-js.umd.js"></script>
+<script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <!-- JoinKit: shared join logic, pinned to the commit that merged burritojustice/maplibre#15 (0.2.0, indexed point-in-polygon) -->
 <script src="https://cdn.jsdelivr.net/gh/burritojustice/maplibre@4851893809029e26be48346b9cf193c9077c90ea/joinkit/joinkit.js"></script>
 <!-- If the CDN fails (jsDelivr can refuse a commit it hasn't fetched yet), use the copy of the same commit kept here. -->
 <script>window.JoinKit || document.write('<script src="js/vendor/joinkit.js"><\/script>');</script>
+<script src="js/sfblocks.js"></script>
 <script src="js/sources.js"></script>
 <script src="js/airtable.js"></script>
+<script src="js/google-drive.js"></script>
+<script src="js/layers.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

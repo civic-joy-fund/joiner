@@ -4,12 +4,14 @@
 'use strict';
 
 // Bump on every release and add a matching section to CHANGELOG.md.
-const _BUILD_VERSION = 'v42';
+const _BUILD_VERSION = 'v66';
 
 const CONFIG = {
-    manifest: 'data/boundaries/index.json',
-    boundaries: 'data/boundaries/',
-    style: 'https://api.protomaps.com/styles/v5/white/en.json?key=6c8d7dd20c838f80',
+    // Boundaries and aliases come from sf-blocks (js/sfblocks.js): live, or the copies in data/.
+    // The paths are in its region.json.
+    // Protomaps key for burritojustice.github.io (and any localhost); region.json can name another origin's.
+    protomapsKey: '071e272e8d5e13b7',
+    style: key => `https://api.protomaps.com/styles/v5/white/en.json?key=${key}`,
     // Area palettes, light→dark, each paired with a row color that stands out against it.
     // Checked with the dataviz palette validator: lightness steps and the row/area pairing.
     palettes: {
@@ -17,6 +19,9 @@ const CONFIG = {
         ylorrd: { label: 'Yellow–red', ramp: ['#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#800026'], rows: '#1c5cab' },
         // Diverging, low → high: ColorBrewer RdYlBu (5 classes), reversed so blue is low and red high.
         // With it, features are green (Greens when colored by a number) and the selected area purple.
+        // Viridis (perceptually even, colorblind-safe), dark purple low to yellow high. Population density on
+        // census sets always uses it.
+        viridis: { label: 'Viridis', ramp: ['#440154', '#3B528B', '#21918C', '#5EC962', '#FDE725'], rows: '#FF3D7F', pick: '#E8590C', pickWash: '#FDEBDD' },
         rdylbu: { label: 'Blue–yellow–red', ramp: ['#2c7bb6', '#abd9e9', '#ffffbf', '#fdae61', '#d7191c'], rows: '#1a9850', pick: '#7B3294', pickWash: '#F1E6F7' },
     },
     nodata: '#F0EFEC',         // 0 / no value in the list and legend; on the map those areas are left clear
@@ -68,7 +73,7 @@ const CONFIG = {
     streetsOverZoom: 14,
     streetNamesZoom: 14,
     streetHintWidth: 0.5, streetHintOpacity: 0.8,   // street copies over the areas: share of the basemap's width
-    hover: { fill: '#FFC53D', ring: '#1E2340' },   // hovered rows: Civic Joy sun yellow, ink ring
+    hover: { fill: '#FFC53D', ring: '#1E2340' },   // hovered rows: sun yellow, ink ring
     // Categorical colors for rows, in the validated order (dataviz reference palette).
     categorical: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'],
     other: '#8a8a85',
@@ -79,8 +84,43 @@ const CONFIG = {
     prefixAfter: 2,            // default prefix zoom = opening zoom level + this
 };
 
+// Population density palettes (Magma, flipped so more people is darker, by default): the Viridis family (matplotlib, and mako / rocket from seaborn), 9 stops
+// low → high. Classes are sampled from them; Flip runs a palette the other way. Same list in Block Party.
+const SEQ_PALETTES = {
+    viridis: ['#440154', '#472D7B', '#3B528B', '#2C728E', '#21918C', '#28AE80', '#5EC962', '#ADDC30', '#FDE725'],
+    magma:   ['#000004', '#1D1147', '#51127C', '#832681', '#B73779', '#E75263', '#FC8961', '#FEC488', '#FCFDBF'],
+    inferno: ['#000004', '#210C4A', '#57106E', '#8A226A', '#BC3754', '#E45A31', '#F98E09', '#F9CB35', '#FCFFA4'],
+    plasma:  ['#0D0887', '#4C02A1', '#7E03A8', '#AA2395', '#CC4778', '#E66C5C', '#F89540', '#FDC527', '#F0F921'],
+    cividis: ['#00224E', '#1A386F', '#434E6C', '#61656F', '#7D7C78', '#9B9476', '#BCAE6C', '#DEC958', '#FEE838'],
+    mako:    ['#0B0405', '#2B1C35', '#3E356B', '#3B5698', '#357BA3', '#359FAB', '#4BC2AD', '#99DDB6', '#DEF5E5'],
+    rocket:  ['#03051A', '#30173A', '#611F53', '#971C5B', '#CB1B4F', '#EC4C3E', '#F58860', '#F6BC99', '#FAEBDD'],
+    turbo:   ['#30123B', '#466BE3', '#28BCEB', '#32F298', '#A4FC3C', '#EECF3A', '#FB7E21', '#D02F05', '#7A0403'],
+};
+const SEQ_LABELS = { viridis: 'Viridis', magma: 'Magma', inferno: 'Inferno', plasma: 'Plasma', cividis: 'Cividis', mako: 'Mako', rocket: 'Rocket', turbo: 'Turbo' };
+function sampleRamp(stops, n, flip) {
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), out = [];
+    for (let i = 0; i < n; i++) {
+        const x = (n === 1 ? 1 : i / (n - 1)) * (stops.length - 1), j = Math.min(stops.length - 2, Math.floor(x)), u = x - j;
+        const a = rgb(stops[j]), b = rgb(stops[j + 1]);
+        out.push('#' + a.map((v, k) => Math.round(v + (b[k] - v) * u).toString(16).padStart(2, '0')).join('').toUpperCase());
+    }
+    return flip ? out.reverse() : out;
+}
+// The density palette: one class more than the set's breaks (5 classes of quantiles without them)
+const densityPal = () => ({ label: SEQ_LABELS[S.densityPal], rows: '#FF3D7F', pick: '#E8590C', pickWash: '#FDEBDD',
+    ramp: sampleRamp(SEQ_PALETTES[S.densityPal] || SEQ_PALETTES.viridis, (densityMeta()?.breaks?.length ?? 4) + 1, S.densityFlip) });
 const $ = id => document.getElementById(id);
-const pal = () => CONFIG.palettes[S.palette] || CONFIG.palettes.blues;
+const pal = () => densityActive() ? densityPal() : CONFIG.palettes[S.palette] || CONFIG.palettes.blues;
+// Sets that say how to color themselves (sf-blocks' `choropleth`: census blocks and tracts by people per
+// square mile) show that on their own. It's on when the set is chosen, and goes off when loaded data
+// matches the set (rows joined by GEOID take over the colors); the Density button switches it either way.
+const densityMeta = () => S.layers.get(S.layerId)?.choropleth || null;
+const densityOn = () => S.densityShown && !!densityMeta();
+function densityActive() {
+    if (!densityMeta()) return false;
+    const pref = S.densityPref[S.layerId];
+    return pref != null ? pref : !(S.join && S.join.matchedRows > 0);
+}
 // v16's Blue–red ('rdbu') became Blue–yellow–red in v17.
 const palKey = k => { k = k === 'rdbu' ? 'rdylbu' : k; return CONFIG.palettes[k] ? k : 'blues'; };
 const ramp = () => pal().ramp;
@@ -91,6 +131,9 @@ const store = {
 };
 
 const S = {
+    densityPref: {},      // layer id → true / false once the Density button is used (else automatic)
+    densityShown: false,  // the areas are colored by the set's own field (population density)
+    densityPal: 'magma', densityFlip: true,   // its palette (SEQ_PALETTES); flipped, so more people is darker
     manifest: null,       // index.json
     layers: new Map(),    // id → manifest entry
     tabs: [],             // [{ tab, layers: [entry] }]
@@ -118,7 +161,7 @@ const S = {
     labelSize: 'auto',    // 'auto' (by the size of the areas) | 'small' | 'medium' | 'large'
     revealAll: false,     // show every label line at once instead of adding them as you zoom in
     labelColor: 'auto',   // 'auto' or a key of CONFIG.labelColors
-    rowStyle: { colorBy: '', labels: [], sizeBy: '', sizeLog: false },   // Format features: color rows by a column, label them with columns
+    rowStyle: { colorBy: '', color: '', labels: [], sizeBy: '', sizeLog: false },   // Format features: one color ('' = Auto) or by a column, labels
     rowClasses: null,     // { type: 'numeric'|'category', colors, ranges|cats, classOf(row) }
     expanded: null,       // area id expanded in the list
     rowArea: [],          // row index → area id it was placed in (null = not placed), active layer
@@ -140,8 +183,15 @@ let map, popup;
 async function boot() {
     console.log(`[joiner] ${_BUILD_VERSION}`);
     $('version').textContent = _BUILD_VERSION;
-    document.querySelector('.brand').title = `Civic Joy Fund · Joiner ${_BUILD_VERSION}`;
-    S.manifest = await (await fetch(CONFIG.manifest)).json();
+    document.querySelector('.brand').title = `Joiner ${_BUILD_VERSION}`;
+    const region = await SFBlocks.ready;
+    S.boundaryDir = region.boundaries.replace(/[^/]*$/, '');
+    [S.manifest, S.aliases] = await Promise.all([SFBlocks.json(region.boundaries),
+        // other names people use for areas, by layer id: one list for every app, in sf-blocks
+        SFBlocks.json(region.aliases).catch(err => { console.warn('[joiner] aliases', err); return {}; })]);
+    const dataNote = SFBlocks.describe();
+    document.querySelector('.brand').title = `Joiner ${_BUILD_VERSION} · ${dataNote}`;
+    $('version').title = `What changed · data: ${dataNote}`;
     for (const l of S.manifest.layers) {
         S.layers.set(l.id, l);
         let t = S.tabs.find(t => t.tab === l.tab);
@@ -160,6 +210,8 @@ async function boot() {
     S.tabChoice[S.layers.get(first).tab] = first;
     S.basemap = { ...S.basemap, ...store.get('basemap', {}) };
     S.palette = palKey(store.get('palette', 'blues'));
+    S.densityPal = SEQ_PALETTES[store.get('densityPal', 'magma')] ? store.get('densityPal', 'magma') : 'magma';
+    S.densityFlip = !!store.get('densityFlip', true);
     S.streetColor = store.get('streetColor', CONFIG.streetColor); if (!CONFIG.labelColors[S.streetColor]) S.streetColor = CONFIG.streetColor;
     S.labelColor = store.get('labelColor', 'auto'); if (S.labelColor !== 'auto' && !CONFIG.labelColors[S.labelColor]) S.labelColor = 'auto';
     // Label size: Small to start (Dynamic sizes labels by the area's size, which can read as bigger values).
@@ -183,7 +235,7 @@ async function boot() {
 
     // One view for every boundary set, so switching tabs never moves the map.
     const home = unionBbox(S.manifest.layers.filter(l => !l.regional).map(l => l.bbox).filter(Boolean));
-    map = new maplibregl.Map({ container: 'map', style: CONFIG.style, bounds: [[home[0], home[1]], [home[2], home[3]]],
+    map = new maplibregl.Map({ container: 'map', style: CONFIG.style(SFBlocks.basemapKey(CONFIG.protomapsKey)), bounds: [[home[0], home[1]], [home[2], home[3]]],
         fitBoundsOptions: { padding: 24 }, attributionControl: { compact: true } });
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
     popup = new maplibregl.Popup({ closeButton: true, maxWidth: '320px' });
@@ -197,6 +249,11 @@ async function boot() {
     applyAreasVisible();
     renderOrderSeg();
     wireUI();
+    // Layers: sf-blocks' points, lines and areas over the areas; a small one can be loaded as the data
+    JoinerUnits.onChange(() => { if (T.open) renderTable(); renderLegend(); });
+    CityLayers.init(map, { before: firstSymbolLayer, waterBefore: () => S.showAreas && !areasUnder() && map.getLayer('bounds-glow') ? 'bounds-glow' : null, changed: () => { if (S.src && !S.rowStyle.color && !S.rowClasses) { applyPalette(); renderFormatFeatures(); } renderLegend(); }, useAsData: (url, name, id) => loadLink(url, { name, layer: id }), useLayer: id => loadLayerData(id),
+        countedId: () => S.src?.fromLayer || null, countLine: layerCountLine, countFilter: layerCountFilter, stopCount: stopCounting })
+        .catch(err => console.warn('[joiner] layers', err));
     map.on('zoom', () => { updateZoomReadout(); updateHexZoomNow(); });
     map.on('zoomend', async () => {
         if (!(isHex(S.layerId) && S.hex.auto && hexResNow() !== S.hexRes)) return;
@@ -213,7 +270,11 @@ async function boot() {
     renderAirtable();
     // ?url= (Google Sheet, DataSF or any CSV/JSON link) loads that link; the link is shareable.
     const linkParam = new URLSearchParams(location.search).get('url');
-    if (linkParam) { $('link-url').value = linkParam; loadLink(linkParam); }
+    // (after SF Layers is ready, so a layer's own link comes back counted as that layer, not as a file; v60)
+    if (linkParam) { $('link-url').value = linkParam; Promise.race([CityLayers.ready, new Promise(r => setTimeout(r, 8000))]).catch(() => { }).then(() => loadLink(linkParam)); }
+    // ?layerdata= (a big sf-blocks layer, read from its tiles) loads that layer as the data
+    const layerParam = new URLSearchParams(location.search).get('layerdata');
+    if (layerParam && !linkParam) CityLayers.ready.then(() => loadLayerData(layerParam)).catch(() => { });
     const atLink = AT() && AT().parseLink(new URLSearchParams(location.search).get('airtable'));
     if (atLink) {
         $('at-url').value = AT().linkFor(atLink);
@@ -319,6 +380,7 @@ function applyAreaOrder() {
     map.moveLayer('bounds-fill', areasUnder() && water ? water : 'bounds-glow');
     applyRoadHint(areasUnder() && S.showAreas);
     applyBasemapToggles();   // the street copies are redundant when the areas are under the streets
+    window.CityLayers?.placeWater?.();
     renderOrderSeg();
 }
 function renderOrderSeg() {
@@ -450,6 +512,32 @@ function addMapLayers() {
     });
 }
 
+// A loaded file's one color (v58): picked by hand from SWATCHES (Block Party's: ROYGBIV, aqua, magenta,
+// black, white), or Auto: the area palette's row color, else the first of AUTO_ORDER that's clearly unlike the
+// SF Layers on the map (and their category colors), so a file never lands in a layer's color.
+const SWATCHES = [['#E03131', 'Red'], ['#F76707', 'Orange'], ['#F2B705', 'Yellow'], ['#2B9348', 'Green'], ['#1C7ED6', 'Blue'],
+    ['#3F37C9', 'Indigo'], ['#8E44AD', 'Violet'], ['#00B4C5', 'Aqua'], ['#D91BB5', 'Magenta'], ['#1E2340', 'Black'], ['#FFFFFF', 'White']];
+const AUTO_ORDER = ['#F76707', '#1C7ED6', '#D91BB5', '#2B9348', '#00B4C5', '#E03131', '#8E44AD', '#F2B705', '#3F37C9', '#1E2340'];
+function hexRGB(c) {
+    const h = String(c).trim();
+    if (h[0] === '#') { const x = h.length === 4 ? [...h.slice(1)].map(k => k + k).join('') : h.slice(1, 7); return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)); }
+    const m = h.match(/hsl\(\s*([\d.]+)\D+([\d.]+)%\D+([\d.]+)%/); if (!m) return null;
+    const H = +m[1] / 360, S2 = +m[2] / 100, L = +m[3] / 100, q = L < 0.5 ? L * (1 + S2) : L + S2 - L * S2, p2 = 2 * L - q;
+    const f = t => { t = (t + 1) % 1; return 255 * (t < 1 / 6 ? p2 + (q - p2) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p2 + (q - p2) * (2 / 3 - t) * 6 : p2); };
+    return [f(H + 1 / 3), f(H), f(H - 1 / 3)];
+}
+function colorGap(a, b) {   // a rough "redmean" distance; under ~120 reads as the same color on a map
+    const x = hexRGB(a), y = hexRGB(b); if (!x || !y) return 999;
+    const r = (x[0] + y[0]) / 2, d = x.map((v, i) => v - y[i]);
+    return Math.sqrt((2 + r / 256) * d[0] ** 2 + 4 * d[1] ** 2 + (2 + (255 - r) / 256) * d[2] ** 2);
+}
+function rowColorNow() {
+    if (S.rowStyle.color) return S.rowStyle.color;
+    const used = window.CityLayers ? CityLayers.colorsOn() : [];
+    const p = pal(), cands = [p.rows, ...AUTO_ORDER.filter(c => c !== p.rows)];
+    return cands.find(c => used.every(u => colorGap(c, u) > 150)) || cands.find(c => used.every(u => colorGap(c, u) > 90)) || p.rows;
+}
+
 // Relative luminance, for choosing a white or dark glow around a color.
 function luminance(hex) {
     const c = hex.replace('#', '').match(/../g).map(h => { const v = parseInt(h, 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
@@ -468,6 +556,7 @@ const rowCategorical = () => CONFIG.categorical.filter(c => !(ROW_CAT_SKIP[S.pal
 
 function applyPalette() {
     const p = pal();
+    S.palDensity = densityOn();
     // The selected area's color: green, or purple where the palette's features are green.
     map.setPaintProperty('bounds-hl', 'line-color', ['case', ['boolean', ['feature-state', 'selected'], false], p.pick || CONFIG.highlight, '#1E2340']);
     document.documentElement.style.setProperty('--pick', p.pick || CONFIG.highlight);
@@ -476,7 +565,7 @@ function applyPalette() {
         ['match', ['coalesce', ['feature-state', 'c'], -1], ...p.ramp.flatMap((c, i) => [i, c]), 'rgba(0,0,0,0)']);
     // Rows: one contrasting color, or one per class when colored by a column (property _k).
     const rc = S.rowClasses;
-    const colors = rc ? rc.colors : [p.rows];
+    const colors = rc ? rc.colors : [rowColorNow()];
     // Class -1 (no value, or a category folded into Other) is gray.
     const pick = (vals, other) => rc ? ['match', ['get', '_k'], ...vals.flatMap((v, i) => [i, v]), other] : vals[0];
     const color = pick(colors, CONFIG.other), glow = pick(colors.map(glowFor), glowFor(CONFIG.other));
@@ -488,7 +577,7 @@ function applyPalette() {
     map.setPaintProperty('rows-sline-casing', 'line-color', glow);
     applyPointStyle(color, glow);
     applyOutline();
-    document.documentElement.style.setProperty('--rows', p.rows);
+    document.documentElement.style.setProperty('--rows', rowColorNow());
 }
 
 // Points and lines in the chosen style. Rows not placed in an area are hollow or faded.
@@ -568,7 +657,7 @@ async function loadGeo(id) {
     if (S.layers.get(id).hex) return loadHex();
     if (!S.geo.has(id)) {
         const meta = S.layers.get(id);
-        const fc = await (await fetch(CONFIG.boundaries + meta.file)).json();
+        const fc = await SFBlocks.json(S.boundaryDir + meta.file);
         fc.features.forEach(f => { f.properties._jid = String(f.id); });
         S.geo.set(id, fc);
         const anchors = new Map();
@@ -680,31 +769,82 @@ function hexNames(features) {
 // A polygon GeoJSON from the user's computer, added to Other as a set to join to. The key is the
 // property that names each polygon: a name-like one with a different value for each, else any
 // such property, else the polygon's number.
+// Uploaded polygon sets. Each area is named by one property: a guess first (name-like, readable, mostly
+// filled in, not an id), which "Name areas by" under the area list can change. The name is also what rows
+// match. Parts that share a name (a district in several pieces) become one area; unnamed parts are numbered.
+const ID_LIKE = /^(fid|objectid|object_id|id|ogc_fid|gid|globalid|shape_?(area|len|length|leng)|:id|cartodb_id)$|_id$|^id_/i;
+function namePropScore(feats, k) {
+    const vals = feats.map(f => f.properties?.[k]);
+    const filled = vals.filter(v => v !== null && v !== undefined && typeof v !== 'object' && String(v).trim() !== '').map(v => String(v).trim());
+    if (!filled.length || filled.length < feats.length * 0.5) return -Infinity;
+    const distinct = new Set(filled).size;
+    if (distinct < 2 && feats.length > 1) return -Infinity;
+    let s = distinct / feats.length + filled.filter(v => /[a-z]/i.test(v)).length / filled.length;
+    if (/name|label|title/i.test(k)) s += 2;
+    else if (/nhood|neighbo|district|dist$|county|zip|zcta|geoid|tract/i.test(k)) s += 1;
+    if (ID_LIKE.test(k)) s -= 3;
+    if (filled.every(v => /^-?[\d.]+$/.test(v)) && !/zip|zcta|geoid|tract|district|dist$/i.test(k)) s -= 1.5;
+    return s;
+}
+function nameProps(feats) {
+    const props = [...new Set(feats.flatMap(f => Object.keys(f.properties || {})))].filter(k => !k.startsWith(':') && !k.startsWith('_'));
+    return props.map(k => [k, namePropScore(feats, k)]).filter(([, s]) => s > -Infinity).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+}
+function uploadedFC(raw, prop) {
+    const groups = new Map();
+    let n = 0;
+    for (const f of raw) {
+        const v = prop ? f.properties?.[prop] : null;
+        const k = v === null || v === undefined || typeof v === 'object' || String(v).trim() === '' ? `#${++n}` : String(v).trim();
+        (groups.get(k) || groups.set(k, []).get(k)).push(f);
+    }
+    const key = prop || 'number';
+    const features = [...groups].map(([k, fs]) => ({
+        type: 'Feature', id: k,
+        properties: { ...(fs[0].properties || {}), [key]: k, ...(fs.length > 1 ? { parts: fs.length } : {}), _jid: k },
+        geometry: fs.length === 1 ? fs[0].geometry : { type: 'MultiPolygon',
+            coordinates: fs.flatMap(f => f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) },
+    }));
+    return { type: 'FeatureCollection', features };
+}
+function useUploadedName(meta, prop) {
+    const fc = uploadedFC(meta.raw, prop);
+    meta.nameProp = prop;
+    meta.key = meta.name = prop || 'number';
+    meta.label = `${meta.short} (${fc.features.length})`;
+    S.geo.set(meta.id, fc);
+    const anchors = new Map(); fc.features.forEach(f => anchors.set(f.id, focusOf(f.geometry, meta.bbox))); S.anchors.set(meta.id, anchors);
+    return fc;
+}
+function renderUploadName() {
+    const meta = S.layers.get(S.layerId), row = $('upload-name-row');
+    row.hidden = !meta?.uploaded;
+    if (!meta?.uploaded) return;
+    $('upload-name').innerHTML = meta.nameChoices.map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')
+        + '<option value="">(number them)</option>';
+    $('upload-name').value = meta.nameProp || '';
+    const fc = S.geo.get(meta.id), merged = fc.features.filter(f => f.properties.parts > 1).length;
+    $('upload-name-hint').textContent = (meta.nameProp ? `Rows match these names. ` : 'Areas are numbered 1, 2, 3… in file order. ')
+        + (merged ? `${merged} name${merged > 1 ? 's' : ''} cover several pieces, each drawn as one area.` : '');
+}
+
 async function addPolygonLayer(file) {
     let gj;
     try { gj = JSON.parse(await file.text()); } catch { toast(`${file.name} isn’t JSON`, { ms: 5000 }); return; }
     const feats = (gj.type === 'FeatureCollection' ? gj.features : gj.type === 'Feature' ? [gj] : [])
         .filter(f => /^(Multi)?Polygon$/.test(f?.geometry?.type));
     if (!feats.length) { toast(`${file.name} has no polygons`, { sub: 'Upload a GeoJSON file of areas (Polygon or MultiPolygon features).', ms: 6000 }); return; }
-    const props = [...new Set(feats.flatMap(f => Object.keys(f.properties || {})))].filter(k => !k.startsWith(':') && !k.startsWith('_'));
-    const unique = k => { const v = feats.map(f => f.properties?.[k]); return v.every(x => x !== null && x !== undefined && String(x).trim() !== '' && typeof x !== 'object') && new Set(v.map(String)).size === v.length; };
-    const nameLike = k => /(^|_)(name|label|title|nhood|neighbo|district|county|zip|zcta|geoid|code|id)(_|$)|name$/i.test(k);
-    const key = props.filter(unique).sort((a, b) => nameLike(b) - nameLike(a) || /name/i.test(b) - /name/i.test(a))[0] || null;
+    const choices = nameProps(feats), prop = choices[0] || null;
     const base = file.name.replace(/\.(geo)?json$/i, '');
     let id = 'upload_' + base.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 40), n = 2;
     while (S.layers.has(id)) id = id.replace(/_\d+$/, '') + '_' + n++;
-    const features = feats.map((f, i) => {
-        const k = key ? String(f.properties[key]).trim() : String(i + 1);
-        return { type: 'Feature', id: k, properties: { ...(f.properties || {}), ...(key ? {} : { number: k }), _jid: k }, geometry: f.geometry };
-    });
-    const fc = { type: 'FeatureCollection', features };
-    const meta = { id, label: `${base} (${features.length})`, short: base, tab: OTHER, key: key || 'number', name: key || 'number',
-        match: { caseInsensitive: true, collapseSpace: true }, uploaded: true, bbox: bboxFC(fc) };
-    S.layers.set(id, meta); S.geo.set(id, fc);
-    const anchors = new Map(); features.forEach(f => anchors.set(f.id, focusOf(f.geometry, meta.bbox))); S.anchors.set(id, anchors);
+    const meta = { id, short: base, tab: OTHER, match: { caseInsensitive: true, collapseSpace: true }, uploaded: true,
+        raw: feats, nameChoices: choices, bbox: bboxFC({ type: 'FeatureCollection', features: feats }) };
+    S.layers.set(id, meta);
+    const fc = useUploadedName(meta, prop);
     S.tabs.find(t => t.tab === OTHER).layers.push(meta);
     await setLayer(id);
-    toast(`Added ${base}: ${features.length.toLocaleString()} polygons`, { sub: key ? `Each is named by “${key}”, which rows can match.` : 'No property names each polygon, so they’re numbered.', ms: 6000 });
+    toast(`Added ${base}: ${fc.features.length.toLocaleString()} areas`, { sub: prop ? `Named by “${prop}”. Change it with “Name areas by” under the list.` : 'No property names the areas, so they’re numbered.', ms: 7000 });
 }
 
 async function setLayer(id) {
@@ -739,6 +879,7 @@ async function setLayer(id) {
     if (S.wideView) { const b = meta.bbox || bboxFC(fc); map.fitBounds([[b[0], b[1]], [b[2], b[3]]], { padding: 30, duration: 600 }); }
     else if (wasWide && !meta.hex) { const h = unionBbox(S.manifest.layers.filter(l => !l.regional).map(l => l.bbox).filter(Boolean)); map.fitBounds([[h[0], h[1]], [h[2], h[3]]], { padding: 24, duration: 600 }); }
     $('list-title').textContent = shortLabel(meta);
+    renderUploadName();
     if (busy) await prepare();   // places and counts in chunks, with progress
     recompute();
     // Keep the toast until the map has drawn the new areas (much of the wait is drawing, not counting).
@@ -881,8 +1022,9 @@ function normalizerFor(meta, fc = S.geo.get(meta.id)) {
     const byFc = normCache.get(fc) || normCache.set(fc, {}).get(fc);
     if (byFc[meta.id]) return byFc[meta.id];
     const loose = JoinKit.makeLooseNormalizer(fc.features.map(f => f.properties[meta.key]), base);
-    // aliases: other names people use for an area ("Calle 24" → "Calle 24 Latino Cultural District").
-    const al = new Map(Object.entries(m.aliases || {}).map(([a, c]) => [JoinKit.looseKey(base(a)), loose(c)]));
+    // aliases: other names people use for an area ("Calle 24" → "Calle 24 Latino Cultural District"),
+    // from sf-blocks' data/aliases.json by layer id.
+    const al = new Map(Object.entries((S.aliases || {})[meta.id] || {}).map(([a, c]) => [JoinKit.looseKey(base(a)), loose(c)]));
     return byFc[meta.id] = !al.size ? loose : v => { const b = base(v); return (b && al.get(JoinKit.looseKey(b))) ?? loose(v); };
 }
 // A column listing several areas in a cell ("Mission, South of Market"): when at least 5% of its
@@ -917,20 +1059,29 @@ function keyCandidates(meta, fc, normalize) {
     const loc = [];
     if (S.src.points) {
         const areas = areasForRows(S.layerId);
-        loc.push({ col: LOCATION, hits: areas.filter(a => a != null).length, filled: S.src.points.filter(Boolean).length });
+        loc.push({ col: LOCATION, hits: areas.filter(a => a != null).length, filled: S.src.points.filter(Boolean).length, distinct: new Set(areas.filter(a => a != null)).size });
     }
     // Location first on a tie: it doesn't depend on how names are spelled.
-    return [...loc, ...S.src.headers.filter(c => !(S.src.geomCols || []).includes(c)).map(col => {
+    const cands = [...loc, ...S.src.headers.filter(c => !(S.src.geomCols || []).includes(c)).map(col => {
         let hits = 0, filled = 0;
-        const rows = sampleRows(20000), scale = S.src.rows.length / rows.length;
+        const rows = sampleRows(20000), scale = S.src.rows.length / rows.length, seen = new Set();
         for (const row of rows) {
             const keys = JoinKit.rowKeys(row, col, normalize, delimFor(col, meta));
             if (!keys.length) continue;
             filled++;
-            if (keys.some(k => index.has(k))) hits++;
+            const got = keys.filter(k => index.has(k));
+            if (got.length) { hits++; got.forEach(k => seen.add(k)); }
         }
-        return scale > 1 ? { col, hits: Math.round(hits * scale), filled: Math.round(filled * scale), approx: true } : { col, hits, filled };
+        return scale > 1 ? { col, hits: Math.round(hits * scale), filled: Math.round(filled * scale), distinct: seen.size, approx: true } : { col, hits, filled, distinct: seen.size };
     })].sort((a, b) => b.hits - a.hits || (a.col === LOCATION ? -1 : b.col === LOCATION ? 1 : a.col.localeCompare(b.col)));
+    // v66: a column only beats the rows' own locations when it names areas about as widely. A code column like
+    // Bus Stops' accessibilitymask (1 or 2) matches supervisor districts 1 and 2 on nearly every row, edging past
+    // location by a few rows while putting everything in two districts. So with locations, a column that names
+    // fewer than half as many different areas, or wins by 2% or less, goes after location.
+    const l = cands.find(c => c.col === LOCATION);
+    if (l && l.hits && cands[0] !== l && (cands[0].distinct < l.distinct / 2 || cands[0].hits <= l.hits * 1.02))
+        cands.splice(cands.indexOf(l), 1), cands.unshift(l);
+    return cands;
 }
 
 // Which area set a column's name points to: ZIP, district, tract, or one of the neighborhood sets.
@@ -1019,6 +1170,18 @@ function recompute() {
         for (const f of fc.features) S.values.set(f.id, statFor(f.id, S.metric));
         S.classes = classify([...S.values.values()].filter(v => v !== null && v > 0));
     }
+    S.densityShown = !!(fc && densityActive());
+    if (densityOn()) {
+        const prop = densityMeta().prop;
+        S.values = new Map(fc.features.map(f => { const v = Number(f.properties[prop]); return [f.id, Number.isFinite(v) ? v : null]; }));
+        // the set's own breaks (sf-blocks; each doubles the last), the same as Block Party's. Without them,
+        // quantiles: density is so skewed that natural breaks leave most of the city in the darkest classes.
+        const vals = [...S.values.values()].filter(v => v !== null && v > 0), breaks = densityMeta().breaks;
+        if (breaks?.length) S.classes = fixedClasses(vals, breaks);
+        else { const method = S.classMethod; S.classMethod = 'quantile'; S.classes = classify(vals); S.classMethod = method; }
+    }
+    if (S.palDensity !== densityOn()) applyPalette();   // the fill colors follow whichever palette is in use
+    syncBarToggles();
     paint();
     renderPanel();
     renderTable();
@@ -1029,7 +1192,7 @@ function recompute() {
 // New classes only (method, log): the counts stay, so just re-class, repaint the areas, the legend,
 // the list and the labels. Instant even with a big file.
 function recolor() {
-    if (!S.join) return recompute();
+    if (!S.join || densityOn()) return recompute();
     S.classes = classify([...S.values.values()].filter(v => v !== null && v > 0));
     paint(); renderLegend(); renderList(); updateLabels();
 }
@@ -1175,13 +1338,23 @@ function looksLikeIds(vals) {
 // Coordinates are numbers but never amounts.
 const isCoordColumn = col => /^(lat|lng|lon|long|latitude|longitude|x|y|point_?[xy])$|[\s_-](lat|lng|lon|latitude|longitude)$/i.test(col.trim());
 const statLabel = s => metricOptions().find(m => m.value === s)?.label || s;
-const metricLabel = () => statLabel(S.metric);
+const metricLabel = () => densityOn() ? `${densityMeta().label}${densityMeta().source ? ` (${densityMeta().source})` : ''}` : statLabel(S.metric);
 
 // Classes for the area colors: natural breaks (around gaps in the values), equal width (the same
 // span of values each) or quantiles (the same number of areas each); with Log, natural breaks and
 // equal width work on the values' logarithms, so a long tail doesn't squeeze everything else into
 // the lightest class. Values are > 0 here.
 const CLASS_METHODS = { jenks: 'Natural breaks', equal: 'Equal width', quantile: 'Quantiles' };
+// Classes at fixed breaks: below the first, between each pair, and from the last up
+function fixedClasses(vals, breaks) {
+    const sorted = [...vals].sort((a, b) => a - b), n = sorted.length;
+    const idx = v => { let i = 0; while (i < breaks.length && v >= breaks[i]) i++; return i; };
+    const ranges = [0, ...breaks].map((lo, i) => ({ cls: i, c: i, lo, hi: i < breaks.length ? breaks[i] : Math.max(lo, sorted[n - 1] ?? lo), n: 0 }));
+    for (const v of sorted) ranges[idx(v)].n++;
+    const stats = { n, min: sorted[0] ?? 0, max: sorted[n - 1] ?? 0, mean: n ? sorted.reduce((a, b) => a + b, 0) / n : 0,
+        median: n ? (n % 2 ? sorted[n >> 1] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2) : 0 };
+    return { classOf: v => (v === null || !(v > 0)) ? -1 : idx(v), ranges, stats, method: 'fixed', log: true };
+}
 function classify(vals) {
     if (!vals.length) return null;
     const cb = JoinKit.classBreaks(vals, { method: S.classMethod, k: ramp().length, log: S.classLog });
@@ -1238,6 +1411,7 @@ function fmtNumber(v, { money = false, abbrev = false, whole = false } = {}) {
 const fmtPct = v => (v === 0 ? '0' : v < 0.1 ? '<0.1' : v.toFixed(1)) + '%';
 
 function fmt(v, stat = S.metric) {
+    if (densityOn() && stat === S.metric) stat = 'count';   // people per sq mi: whole numbers
     if (v === null || v === undefined) return '—';
     if (stat.startsWith('pct_')) return fmtPct(v);
     return fmtNumber(v, { money: isMoney(stat), whole: !/^avg_/.test(stat) && Number.isInteger(v) });
@@ -1245,6 +1419,7 @@ function fmt(v, stat = S.metric) {
 
 // Short form for map labels: $104K, $79.4K, 1.2M.
 function fmtShort(v, stat) {
+    if (densityOn() && stat === S.metric) stat = 'count';
     if (v === null || v === undefined) return '—';
     if (stat.startsWith('pct_')) return fmtPct(v);
     return fmtNumber(v, { money: isMoney(stat), abbrev: true });
@@ -1259,6 +1434,28 @@ function isMoneyCol(col) {
 }
 const fmtCol = (v, col) => fmtNumber(v, { money: isMoneyCol(col) });
 // A cell as shown in popups, lists and row labels: dollar amounts without cents.
+// Measurements (v59): sf-blocks stores them in meters and says so in a layer's `units` ({ elev_m: 'm' });
+// Joiner shows feet or meters, switched in SF Layers (localStorage joiner.units, feet unless set).
+window.JoinerUnits = (() => {
+    let pref = 'ft';
+    try { pref = localStorage.getItem('joiner.units') === 'm' ? 'm' : 'ft'; } catch (e) { }
+    const listeners = [];
+    return {
+        get pref() { return pref; },
+        set(u) { pref = u === 'm' ? 'm' : 'ft'; try { localStorage.setItem('joiner.units', pref); } catch (e) { } listeners.forEach(f => f()); },
+        onChange: f => listeners.push(f),
+        // a stored value in its unit, shown in the chosen one
+        show(v, u) {
+            const n = typeof v === 'number' ? v : parseFloat(v); if (u !== 'm' || !isFinite(n)) return v == null ? '' : String(v);
+            return pref === 'ft' ? `${Math.round(n * 3.28084).toLocaleString()} ft` : `${(Math.round(n * 10) / 10).toLocaleString()} m`;
+        },
+        // a field's name with its unit: elev_m → elev (ft)
+        label: (k, u) => u === 'm' ? `${k.replace(/_m$/, '')} (${pref})` : k,
+    };
+})();
+const unitOf = c => S.src?.units?.[c];
+const showIn = (v, c) => unitOf(c) ? JoinerUnits.show(JoinKit.cellText(v), unitOf(c)) : cellShow(v);
+
 function cellShow(v) {
     const t = JoinKit.cellText(v);
     const m = /^\s*(-?)\$\s?([\d,]+(?:\.\d+)?)\s*$/.exec(t);
@@ -1305,7 +1502,7 @@ function activeLabelFields() {
     if (S.labels) ids = S.labels.filter(id => avail.has(id) && !(id === 'id' && S.layers.get(S.layerId).hex));
     else {
         const meta = S.layers.get(S.layerId);
-        ids = [...(meta.hex ? [] : ['id']), ...(S.src && S.join ? [S.metric] : []), ...(meta.labelExtras || []).filter(x => x.default).map(x => 'x:' + x.id)];
+        ids = [...(meta.hex || meta.choropleth ? [] : ['id']), ...(S.src && S.join ? [S.metric] : []), ...(meta.labelExtras || []).filter(x => x.default).map(x => 'x:' + x.id)];
     }
     return ids.map(id => avail.get(id)).filter(Boolean);
 }
@@ -1428,7 +1625,10 @@ function renderFormatFeatures() {
     $('points-count').textContent = S.src.geoms.filter(Boolean).length.toLocaleString();
     const cols = S.src.headers.filter(h => !h.startsWith('_') && !(S.src.geomCols || []).includes(h));
     $('row-color').innerHTML = `<option value="">One color</option>` + cols.map(c => `<option value="${esc(c)}"${c === S.rowStyle.colorBy ? ' selected' : ''}>${esc(c)}</option>`).join('');
-    const rc = S.rowClasses;
+    const rc = S.rowClasses, now = rowColorNow();
+    $('row-swatches').hidden = !!rc;
+    $('row-swatches').innerHTML = `<button type="button" class="sw-auto" data-swatch="" aria-pressed="${!S.rowStyle.color}" title="Auto: a color unlike the SF Layers on the map"><i style="background:${now}"></i>Auto</button>`
+        + SWATCHES.map(([c, n]) => `<button type="button" data-swatch="${c}" aria-pressed="${S.rowStyle.color === c}" title="${n}" aria-label="${n}"><i style="background:${c}"></i></button>`).join('');
     $('row-color-hint').textContent = !rc ? 'Solid when placed in an area, hollow when not.'
         : rc.type === 'numeric' ? `A number: ${rc.colors.length} classes by natural breaks, on the ${rowRampPal().label.toLowerCase()} ramp so rows stand out from the areas.`
         : `${rc.cats.length} most common values${rc.otherN ? ', the rest as Other' : ''}.` + (rc.cats.length > 3 ? ' More than 3 colors can be hard to tell apart; hover names the value.' : '');
@@ -1541,7 +1741,7 @@ const NAME_ORDER = new Intl.Collator('en', { numeric: true });   // one collator
 function renderList() {
     const fc = S.geo.get(S.layerId);
     if (!fc) return;
-    const showV = !!(S.src && S.join);
+    const showV = !!(S.src && S.join) || densityOn();
     const listExtras = extrasWith('list');
     const meta = S.layers.get(S.layerId);
     const friendly = f => meta.hex && S.hex.label !== 'h3' && f.properties.hood;   // name the area, code beside it
@@ -1585,9 +1785,31 @@ function itemsHTML(id) {
 
 // The legend folds to one bar per layer (the ▸ in its heading): the classes as equal blocks,
 // min and max at the ends, the median as a line and the mean as a diamond where they fall.
+// what the areas count, under the statistic: the SF layer's or file's name (v60)
+const legendOf = () => S.src && !densityOn() ? `<div class="lg-of" title="${esc(S.src.name)}">${S.src.fromLayer ? 'SF Layer · ' : ''}${esc(S.src.name)}</div>` : '';
 const legendHead = () => `<button type="button" class="lg-fold" aria-expanded="${!S.legendCompact}" title="${S.legendCompact ? 'Show every class' : 'Fold to one bar per layer'}">Legend</button>`;
 function renderLegend() {
+    legendMain();
+    const lg = $('legend'), h = window.CityLayers ? CityLayers.legendHTML() : '';
+    if (!h) return;
+    if (lg.hidden) { lg.hidden = false; lg.classList.remove('compact'); lg.innerHTML = h; } else lg.insertAdjacentHTML('beforeend', h);
+}
+function legendMain() {
     const lg = $('legend');
+    if (densityOn() && S.classes && S.showAreas) {
+        lg.hidden = false;
+        lg.classList.toggle('compact', S.legendCompact);
+        const nZero = [...S.values.values()].filter(v => !(v > 0)).length;
+        lg.innerHTML = legendHead() + (S.legendCompact
+            ? legendBar({ name: metricLabel(), right: `${S.classes.stats.n.toLocaleString()} areas`, blocks: S.classes.ranges.map(r => ({ color: ramp()[r.c], lo: r.lo, hi: r.hi })),
+                stats: S.classes.stats, f: v => fmtShort(v, S.metric) })
+            : `<h4>${esc(metricLabel())}</h4>` + [...S.classes.ranges].reverse().map(r =>
+                `<div class="row"><i style="background:${ramp()[r.c]}"></i><span>${r.lo === r.hi ? fmtShort(r.hi, S.metric) : `${fmtShort(r.lo, S.metric)} – ${fmtShort(r.hi, S.metric)}`}</span><span class="n">${r.n}</span></div>`).join('')
+              + `<div class="row"><i class="clear"></i><span>No one (water, parks)</span><span class="n">${nZero}</span></div>`
+              + `<div class="foot">${S.classes.method === 'fixed' ? 'Each class doubles the last (log scale)' : CLASS_METHODS[S.classes.method] || 'Quantiles'} · Density button to switch off</div>`)
+            + densityControlsHTML() + (S.src ? rowLegendHTML() : '');
+        return;
+    }
     if (!S.src || (!S.join && !S.rowClasses && !S.rowSizes)) { lg.hidden = true; return; }
     lg.classList.toggle('compact', S.legendCompact);
     if (S.legendCompact) { const h = compactLegendHTML(); lg.hidden = !h; lg.innerHTML = h && legendHead() + h; return; }
@@ -1595,10 +1817,23 @@ function renderLegend() {
     lg.hidden = false;
     const zeroLabel = S.metric.startsWith('avg_') ? 'No rows' : fmt(0);
     const nZero = [...S.values.values()].filter(v => !(v > 0)).length;
-    lg.innerHTML = legendHead() + `<h4>${esc(metricLabel())}</h4>` + [...(S.classes?.ranges || [])].reverse().map(r =>
+    lg.innerHTML = legendHead() + legendOf() + `<h4>${esc(metricLabel())}</h4>` + [...(S.classes?.ranges || [])].reverse().map(r =>
         `<div class="row"><i style="background:${ramp()[r.c]}"></i><span>${r.lo === r.hi ? fmtShort(r.hi, S.metric) : `${fmtShort(r.lo, S.metric)} – ${fmtShort(r.hi, S.metric)}`}</span><span class="n">${r.n}</span></div>`).join('')
         + `<div class="row"><i class="clear"></i><span>${zeroLabel}${hidingEmpty() ? ' (hidden)' : ''}</span><span class="n">${nZero}</span></div>`
         + `<div class="foot">${CLASS_METHODS[S.classes?.method] || 'Natural breaks'}${S.classes?.log ? ' · log' : ''} · areas per class</div>` + rowLegendHTML();
+}
+
+// The density palette (a menu of the Viridis family) and Flip, under its legend
+const palGradient = k => `linear-gradient(90deg,${sampleRamp(SEQ_PALETTES[k], 9, S.densityFlip).join(',')})`;
+function densityControlsHTML() {
+    return `<div class="dens-ctl"><details class="pal-pick"><summary title="Colors for population density"><i class="pal-sw" style="background:${palGradient(S.densityPal)}"></i>${esc(SEQ_LABELS[S.densityPal])} ▾</summary>
+        <div class="pal-list">${Object.keys(SEQ_PALETTES).map(k => `<button type="button" data-dpal="${k}" aria-pressed="${k === S.densityPal}"><i class="pal-sw" style="background:${palGradient(k)}"></i>${esc(SEQ_LABELS[k])}</button>`).join('')}</div></details>
+        <button type="button" class="tog" data-dflip aria-pressed="${S.densityFlip}" title="Run the colors the other way"><i aria-hidden="true"></i>Flip</button></div>`;
+}
+function setDensityPalette(k, flip) {
+    if (k && SEQ_PALETTES[k]) { S.densityPal = k; store.set('densityPal', k); }
+    if (flip != null) { S.densityFlip = flip; store.set('densityFlip', flip); }
+    applyPalette(); recompute();
 }
 
 function compactLegendHTML() {
@@ -1607,7 +1842,7 @@ function compactLegendHTML() {
     if (S.join && S.showAreas && S.classes) {
         const nZero = [...S.values.values()].filter(v => !(v > 0)).length;
         const unit = meta.hex ? 'hexagons' : 'areas';
-        parts.push(legendBar({ name: metricLabel(), right: `${S.classes.stats.n.toLocaleString()} ${unit}${nZero ? ` · ${nZero.toLocaleString()} empty` : ''}`,
+        parts.push(legendOf() + legendBar({ name: metricLabel(), right: `${S.classes.stats.n.toLocaleString()} ${unit}${nZero ? ` · ${nZero.toLocaleString()} empty` : ''}`,
             blocks: S.classes.ranges.map(r => ({ color: ramp()[r.c], lo: r.lo, hi: r.hi })), stats: S.classes.stats, f: v => fmtShort(v, S.metric) }));
     }
     const rc = S.rowClasses;
@@ -1667,9 +1902,21 @@ function showTip(point, id) {
     const tip = $('tip');
     const extras = extrasWith('hover').map(x => [x.label, extraValue(x, f, { short: false })]).filter(([, v]) => v);
     tip.innerHTML = `<b>${esc(nameOf(f))}</b>` + extras.map(([k, v]) => `<div>${esc(k)}: ${esc(v)}</div>`).join('')
-        + (S.src && S.join ? `<div>${esc(metricLabel())}: ${fmt(S.values.get(id))}</div>` : '');
+        + censusTip(f) + (S.src && S.join ? `<div>${esc(metricLabel())}: ${fmt(S.values.get(id))}</div>` : '');
     tip.style.left = point.x + 'px'; tip.style.top = point.y + 'px';
     tip.hidden = false;
+}
+
+// Census sets: people, homes (housing units) and density, per square mile and per square km
+function censusTip(f) {
+    const ch = S.layers.get(S.layerId)?.choropleth, p = f.properties || {};
+    if (!ch) return '';
+    const num = v => (v == null || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+    const people = num(p.pop20), homes = num(p.housing20), d = num(p[ch.prop]);
+    const n = v => Math.round(v).toLocaleString();
+    if (people === 0) return '<div>No one lives here (2020 Census)</div>';
+    return (people != null ? `<div>People: ${n(people)}${homes != null ? ` · Homes: ${n(homes)}` : ''}</div>` : '')
+        + (d != null ? `<div>${n(d)} per sq mi · ${n(d / 2.589988)} per sq km</div>` : '');
 }
 
 // Highlight rows on the map: those in an area ({ area }) or one row ({ row }); null clears.
@@ -1681,9 +1928,18 @@ function hlRows(t) {
     let feats = [];
     if (t && S.src?.geoms && S.basemap.points) {
         const idx = t.row != null ? [t.row] : S.rowArea.map((a, i) => a === t.area ? i : -1).filter(i => i >= 0);
-        feats = idx.slice(0, 5000).filter(i => S.src.geoms[i]).map(i => ({ type: 'Feature', geometry: S.src.geoms[i], properties: { _s: sizeOf(i) } }));
+        feats = idx.slice(0, 5000).filter(i => S.src.geoms[i]).map(i => ({ type: 'Feature', geometry: S.src.geoms[i], properties: { _s: sizeOf(i), _slim: slimLine(S.src.geoms[i]) } }));
     }
     map.getSource('rows-hl').setData({ type: 'FeatureCollection', features: feats });
+}
+
+// a line that's drawn thin (and highlighted thin): anything but one street-sized LineString
+function slimLine(g) {
+    if (!g || g.type === 'Point' || g.type === 'MultiPoint') return false;
+    if (g.type !== 'LineString') return true;
+    let m = 0; const c = g.coordinates;
+    for (let i = 1; i < c.length && m <= 1000; i++) m += Math.hypot((c[i][0] - c[i - 1][0]) * 88000, (c[i][1] - c[i - 1][1]) * 111000);
+    return m > 1000;
 }
 
 // Hovering a row that lists several areas lights them all; id is the main one (outlined in the list).
@@ -1863,6 +2119,7 @@ async function applyMapFilter() {
     } else S.mapMask = null;
     if (S.src.rows.length >= 20000) { toast(on ? 'Counting the matching rows' : 'Counting every row', { busy: true }); await nextFrame(); }
     recompute();
+    window.CityLayers?.refresh();   // the counted layer's Counting line
     if (S.src.rows.length >= 20000) map.once('idle', () => toast(null));
 }
 // The join narrowed to the mask: each area keeps its matching rows, and its count, sums,
@@ -1975,13 +2232,13 @@ function renderTable() {
     const all = [AREA_SORT, ...cols];
     const pinned = all.includes(T.pin) ? T.pin : (cols.includes(rowLabelCol()) ? rowLabelCol() : AREA_SORT);
     const order = [pinned, ...all.filter(c => c !== pinned)];
-    const title = c => c === AREA_SORT ? areaLabel : c;
+    const title = c => c === AREA_SORT ? areaLabel : unitOf(c) ? JoinerUnits.label(c, unitOf(c)) : c;
     const PIN = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 1.5l4 4-2 1-2.6 2.6.4 3.2-1.3 1.2-3-3L2 14.5l-.5-.5 4-4-3-3 1.2-1.3 3.2.4L9.5 3.5z"/></svg>';
     const head = `<tr>${order.map(c => `<th data-col="${esc(c)}" class="${sortCls(c)}${c === pinned ? ' pinned' : ''}${c === AREA_SORT ? ' area' : ''}" title="Sort by ${esc(title(c))}"><span class="th-t">${esc(title(c))}</span><button type="button" class="pin" data-pin="${esc(c)}" title="${c === pinned ? 'Pinned at the left' : 'Pin this column at the left'}" aria-pressed="${c === pinned}">${PIN}</button></th>`).join('')}</tr>`;
     const cell = (i, c) => {
         if (c === AREA_SORT) return `<td class="area${c === pinned ? ' pinned' : ''}">${esc(area(i))}</td>`;
-        const t = cellShow(S.src.rows[i][c]);
-        return `<td class="${c === pinned ? 'pinned' : ''}" title="${esc(t.length > 40 ? t : '')}">${esc(t)}</td>`;
+        const t = showIn(S.src.rows[i][c], c);
+        return `<td class="${c === pinned ? 'pinned' : ''}${unitOf(c) ? ' num' : ''}" title="${esc(t.length > 40 ? t : '')}">${esc(t)}</td>`;
     };
     const body = shown.map(i => `<tr data-row="${i}" class="${S.src.points?.[i] ? 'has-loc' : ''}">${order.map(c => cell(i, c)).join('')}</tr>`).join('');
     const grid = $('table-grid');
@@ -2148,7 +2405,16 @@ function updateCrowd() {
     if (k !== S.crowdK) { S.crowdK = k; applyPointSize(); }
 }
 const lineW = k => ['interpolate', ['linear'], ['zoom'], 12, 4.5 * k, 14, 7 * k, 16, 11 * k, 18, 14 * k];
+// Street-sized lines draw wide (lineW); long lines and MultiLineStrings (a shoreline, a route: _slim) draw
+// thin, so they don't bury the map. s is the slim width at zoom 16, scaled like lineW. (v57)
+const lineWS = (k, s) => ['interpolate', ['linear'], ['zoom'],
+    ...[[12, 4.5, 0.55], [14, 7, 0.75], [16, 11, 1], [18, 14, 1.2]].flatMap(([z, w, f]) => [z, ['case', ['get', '_slim'], s * f, w * k]])];
 const hlW = k => ['interpolate', ['linear'], ['zoom'], 10, 5 * k, 12, 7 * k, 14, 10.5 * k, 16, 16 * k, 18, 20 * k];
+// The hover highlight follows how a line is drawn (v57): a street-sized line (one LineString, under 1 km)
+// gets the wide yellow band; long lines, MultiLineStrings and outlines (a shoreline, a route) a slim one,
+// a few pixels wider than the line itself.
+const hlLineW = (k, wide) => ['interpolate', ['linear'], ['zoom'],
+    ...[[10, 5, 0.6], [12, 7, 0.7], [14, 10.5, 0.85], [16, 16, 1], [18, 20, 1.15]].flatMap(([z, w, f]) => [z, ['case', ['get', '_slim'], (wide ? 7 : 4) * f, w * k]])];
 function radiusExpr(extra = 0, mul = 1) {
     const m = (CONFIG.pointSizes[sizeNow()] || 1) * mul * (sizeNow() === 'pinpoint' ? 1 : S.crowdK);   // pinpoints are already as small as they go
     const r = base => S.rowSizes ? ['+', extra, ['*', base * m, ['+', 0.45, ['*', 1.55, ['max', 0, ['get', '_s']]]]]] : base * m + extra;
@@ -2164,13 +2430,13 @@ function applyPointSize() {
     map.setPaintProperty('rows-hl-point', 'circle-radius', radiusExpr(2, 1.6));
     // Lines follow the same control.
     const k = (CONFIG.lineSizes[sizeNow()] || 1) * Math.sqrt(S.crowdK);
-    map.setPaintProperty('rows-sline-casing', 'line-width', lineW(1.55 * k));
-    for (const id of ['rows-sline', 'rows-sline-out']) map.setPaintProperty(id, 'line-width', lineW(k));
-    map.setPaintProperty('rows-sline-out-core', 'line-width', lineW(0.45 * k));
+    map.setPaintProperty('rows-sline-casing', 'line-width', lineWS(1.55 * k, 0));
+    for (const id of ['rows-sline', 'rows-sline-out']) map.setPaintProperty(id, 'line-width', lineWS(k, 3 * Math.max(1, k)));
+    map.setPaintProperty('rows-sline-out-core', 'line-width', lineWS(0.45 * k, 1.2 * Math.max(1, k)));
     for (const id of ['rows-line', 'rows-line-out']) map.setPaintProperty(id, 'line-width', 2.5 * k);
     map.setPaintProperty('rows-line-glow', 'line-width', 6 * k);
-    map.setPaintProperty('rows-hl-casing', 'line-width', hlW(1.6 * k));
-    map.setPaintProperty('rows-hl-line', 'line-width', hlW(k));
+    map.setPaintProperty('rows-hl-casing', 'line-width', hlLineW(1.6 * k, true));
+    map.setPaintProperty('rows-hl-line', 'line-width', hlLineW(k, false));
 }
 
 let rowLayerKey = {};
@@ -2189,7 +2455,7 @@ function updateRowLayer() {
     const feats = [];
     if (show) S.src.geoms.forEach((g, i) => {
         if (!g || (S.mapMask && !S.mapMask[i])) return;   // Map these rows only
-        const props = { _i: i, _in: S.rowArea[i] != null, _k: k(i), _s: sizeOf(i), _mid: false };
+        const props = { _i: i, _in: S.rowArea[i] != null, _k: k(i), _s: sizeOf(i), _mid: false, _slim: slimLine(g) };
         feats.push({ type: 'Feature', geometry: g, properties: props });
         // Zoomed out, a line shows as a dot at its midpoint.
         if (/LineString$/.test(g.type) && S.src.points[i]) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: S.src.points[i] }, properties: { ...props, _mid: true } });
@@ -2214,6 +2480,7 @@ function applyAreasVisible() {
     syncBarToggles();
     for (const id of ['bounds-fill', 'bounds-glow', 'bounds-line', 'bounds-hl', 'area-labels']) map.setLayoutProperty(id, 'visibility', v);
     applyRoadHint(areasUnder() && S.showAreas);
+    window.CityLayers?.placeWater?.();
     store.set('showAreas', S.showAreas);
     updateLabels();
     renderLegend();
@@ -2221,7 +2488,10 @@ function applyAreasVisible() {
 
 // Areas / Features buttons next to the tabs (pressed = shown).
 function syncBarToggles() {
-    const a = $('areas-toggle'), f = $('features-toggle');
+    const a = $('areas-toggle'), f = $('features-toggle'), d = $('density-toggle');
+    d.hidden = !densityMeta();
+    d.setAttribute('aria-pressed', densityActive());
+    d.title = densityActive() ? 'Color the areas by your data instead' : `Color the areas by ${densityMeta()?.label?.toLowerCase() || 'population density'}`;
     a.setAttribute('aria-pressed', S.showAreas); a.title = S.showAreas ? 'Hide the areas' : 'Show the areas';
     $('areas-check').checked = S.showAreas;
     f.hidden = !S.src?.geoms;
@@ -2236,8 +2506,8 @@ function setFeaturesVisible(on) {
 // A local file (or none) isn't a link: drop ?url= and ?airtable= so the address doesn't reload the old one.
 function dropSourceParams() {
     const q = new URLSearchParams(location.search);
-    if (!q.has('url') && !q.has('airtable')) return;
-    q.delete('url'); q.delete('airtable');
+    if (!q.has('url') && !q.has('airtable') && !q.has('layerdata')) return;
+    q.delete('url'); q.delete('airtable'); q.delete('layerdata');
     history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
 }
 function clearFile() {
@@ -2477,7 +2747,7 @@ function rowPopupHTML(i, { all = false } = {}) {
     const fields = S.src.headers.filter(h => !h.startsWith('_') && JoinKit.cellText(r[h]) !== '' && !(S.src.geomCols || []).includes(h)).slice(0, all ? Infinity : 30);
     // Value first, field name under it (long names are cut short; the full name is in the tooltip).
     return `<div class="pop"><h4>${esc(rowTitle(i))}</h4><div class="sub">${a ? esc(a) : 'Not placed in an area'}${off.length ? `<br>Not on the map: ${esc(off.join(', '))}` : ''}</div>
-        <dl class="fields">${fields.map(h => `<div><dd>${esc(cellShow(r[h]))}</dd><dt title="${esc(h)}">${esc(h)}</dt></div>`).join('')}</dl></div>`;
+        <dl class="fields">${fields.map(h => `<div><dd>${esc(showIn(r[h], h))}</dd><dt title="${esc(h)}">${esc(unitOf(h) ? JoinerUnits.label(h, unitOf(h)) : h)}</dt></div>`).join('')}</dl></div>`;
 }
 
 function popupHTML(f) {
@@ -2543,6 +2813,7 @@ function bigFileLook(src) {
 async function useSource(src, { keep = false } = {}) {
         src.points = src.geoms ? src.geoms.map(repPoint) : null;
         S.src = src; pinRowCard(null);
+        S.densityPref = {};   // new data: density goes back to automatic (off where the data matches)
         S.areaOf = new Map();
         S.expanded = null;
         if (!keep) { S.rowStyle = { colorBy: '', labels: [], sizeBy: '', sizeLog: false }; S.keyCols = {}; S.colKeys = {}; S.metric = 'count'; bigFileLook(src); }
@@ -2552,7 +2823,7 @@ async function useSource(src, { keep = false } = {}) {
             Object.assign(S.keyCols, st.keyCols || {});
             if (st.metric) S.metric = st.metric;
             if (st.palette && CONFIG.palettes[palKey(st.palette)]) { S.palette = palKey(st.palette); applyPalette(); }
-            if (st.rowStyle) S.rowStyle = { colorBy: st.rowStyle.colorBy || '', labels: st.rowStyle.labels || [], sizeBy: st.rowStyle.sizeBy || '', sizeLog: !!st.rowStyle.sizeLog };
+            if (st.rowStyle) S.rowStyle = { colorBy: st.rowStyle.colorBy || '', color: st.rowStyle.color || '', labels: st.rowStyle.labels || [], sizeBy: st.rowStyle.sizeBy || '', sizeLog: !!st.rowStyle.sizeLog };
             if (st.pointSize && CONFIG.pointSizes[st.pointSize]) S.pointSize = st.pointSize;
             if (st.hexPointSize && CONFIG.pointSizes[st.hexPointSize]) S.hexPointSize = st.hexPointSize;
             if (st.pointStyle && CONFIG.pointStyles[st.pointStyle]) S.pointStyle = st.pointStyle;
@@ -2568,6 +2839,8 @@ async function useSource(src, { keep = false } = {}) {
             if (typeof st.revealAll === 'boolean') S.revealAll = st.revealAll;
             if (st.labelColor && (st.labelColor === 'auto' || CONFIG.labelColors[st.labelColor])) { S.labelColor = st.labelColor; applyLabelColor(); }
             if (st.labels) { S.labels = st.labels.fields ?? null; S.prefix = st.labels.prefix ?? S.prefix; S.prefixZoom = st.labels.prefixZoom ?? S.prefixZoom; }
+            if (Array.isArray(st.cityLayers) && window.CityLayers) CityLayers.set(st.cityLayers);
+            if (st.cityLayerCats && window.CityLayers) CityLayers.setCats(st.cityLayerCats);
             if (st.layerId && S.layers.has(st.layerId) && st.layerId !== S.layerId) { await setLayer(st.layerId); return; }
         }
         T.sort = null; if (!keep) { T.pin = null; T.search = ''; T.conds = []; T.mapOnly = false; S.mapMask = null; mapFilterSig = ''; $('table-search').value = ''; }
@@ -2610,7 +2883,104 @@ let atBusy = false;
 // ── Links: Google Sheets, DataSF / Socrata, any CSV / JSON / GeoJSON URL ──
 function linkStatus(msg, kind = '') { const el = $('link-status'); el.textContent = msg; el.className = 'at-status ' + kind; }
 let linkBusy = false;
-async function loadLink(url) {
+// Google Drive: Google's picker (drive.file, so only the picked file), settings from sf-blocks' matcher/google.json.
+// A Sheet's tabs: the one with the most rows opens; the others are listed in the dialog to switch to.
+const DRIVE_TYPES = ['application/vnd.google-apps.spreadsheet', 'text/csv', 'application/json', 'application/geo+json', 'text/plain'];
+async function loadDrive() {
+    try {
+        if (!GoogleDrive.ready && !(await GoogleDrive.config(SFBlocks.url('matcher/google.json')))) { linkStatus('Google Drive isn’t set up for this site yet.', 'err'); return; }
+        const doc = await GoogleDrive.pick(DRIVE_TYPES);
+        if (!doc) return;
+        toast(`Reading ${doc.name || 'the file'} from Google Drive…`, { busy: true });
+        const got = await GoogleDrive.read(doc);
+        if (got.kind === 'file') { toast(null); $('load-dialog').close(); await loadFile(got.file); return; }
+        const tabs = got.tabs.map(tab => ({ ...tab, ...sheetRows(tab.values) })).filter(tab => tab.rows.length);
+        if (!tabs.length) { toast(null); linkStatus(`${got.name}: no rows with column names found.`, 'err'); return; }
+        const open = async tab => {
+            const raw = { name: got.tabs.length > 1 ? `${got.name} (${tab.title})` : got.name, kind: 'csv', headers: tab.headers, rows: tab.rows };
+            const src = JoinerSources.finishSource(raw);
+            dropSourceParams();
+            await useSource(src);
+            if (!(await autoMatch())) toast(`Loaded ${src.rows.length.toLocaleString()} rows from ${raw.name}`, { sub: `${(S.rowArea || []).filter(a => a != null).length.toLocaleString()} placed in ${shortLabel(S.layers.get(S.layerId))}`, ms: 5000 });
+        };
+        const best = tabs.reduce((a, b) => b.rows.length > a.rows.length ? b : a);
+        const box = $('ld-tabs');
+        if (tabs.length > 1) {
+            box.innerHTML = `<p class="lab">${esc(got.name)} has ${tabs.length} tabs with rows</p>` + tabs.map((tab, i) => `<button type="button" class="linkish" data-tab="${i}"${tab === best ? ' aria-current="true"' : ''}>${esc(tab.title)}</button> <span class="why">${tab.rows.length.toLocaleString()} row${tab.rows.length === 1 ? "" : "s"}</span>`).join('<br>');
+            box.hidden = false;
+            box.onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; box.querySelectorAll('[data-tab]').forEach(x => x.removeAttribute('aria-current')); b.setAttribute('aria-current', 'true'); open(tabs[+b.dataset.tab]); };
+        } else { box.hidden = true; $('load-dialog').close(); }
+        await open(best);
+    } catch (e) { toast(null); linkStatus(`Google Drive: ${e.message || e}`, 'err'); console.error(e); }
+}
+// A tab's values: the column names are the first row with two or more cells filled (titles above are skipped).
+function sheetRows(values) {
+    const h = values.findIndex(r => (r || []).filter(v => String(v ?? '').trim()).length >= 2);
+    if (h < 0) return { headers: [], rows: [] };
+    const headers = values[h].map((v, i) => String(v ?? '').trim() || `column ${i + 1}`);
+    const rows = values.slice(h + 1).filter(r => (r || []).some(v => String(v ?? '').trim())).map(r => Object.fromEntries(headers.map((k, i) => [k, r[i] ?? ''])));
+    return { headers, rows };
+}
+// A big sf-blocks layer (street trees, businesses…) as the data: every feature read from its tiles, then
+// joined to the areas like a loaded file. Kept in the link as ?layerdata=<id> (v54).
+let layerBusy = false;
+// The Count line under a counted layer, and its chips as a table filter on the count (v55): keep(v) says
+// which values count, or null for all of them. The filter shows in the table like any other.
+function layerCountLine() {
+    if (!S.src) return '';
+    const n = S.mapMask ? S.mapMask.reduce((a, b) => a + b, 0) : S.src.rows.length;
+    return `Counting ${n.toLocaleString()} ${S.mapMask ? 'of ' + S.src.rows.length.toLocaleString() + ' ' : ''}features in ${shortLabel(S.layers.get(S.layerId))}`;
+}
+function layerCountFilter(id, field, keep, words) {
+    if (!S.src || S.src.fromLayer !== id) return;
+    T.conds = T.conds.filter(f => !f.fromLayer);
+    if (keep && field) {
+        const vals = [...new Set(S.src.rows.map(r => String(JoinKit.cellText(r[field]) ?? '').trim()))].filter(v => v && keep(v)).sort();
+        T.conds.push({ col: field, op: 'in', value: vals, fromLayer: true });
+        T.mapOnly = true;
+    } else if (!activeFilters()) T.mapOnly = false;
+    if (T.open) renderTable(); else renderTableFilters();
+    if (keep) toast(`Counting only ${words}`, { sub: `${field} · the filter is in the table too`, ms: 3500 });
+}
+// Count ✓ clicked again (v60): the layer stops being the data (it stays drawn while Show is on)
+function stopCounting(id) {
+    if (!S.src || S.src.fromLayer !== id) return;
+    const name = S.src.name;
+    T.conds = T.conds.filter(f => !f.fromLayer); T.mapOnly = false; S.mapMask = null; mapFilterSig = '';
+    clearFile();
+    toast(`Stopped counting ${name}`, { sub: 'It stays on the map while Show is on', ms: 3500 });
+}
+async function loadLayerData(id) {
+    const l = CityLayers.byId(id);
+    if (!l) { toast(`There's no layer “${id}” in sf-blocks`, { ms: 5000 }); return; }
+    if (layerBusy) return; layerBusy = true;
+    let last = 0;
+    try {
+        toast(`Reading ${l.label}…`, { busy: true, sub: 'from its tiles', progress: 0 });
+        const fc = await CityLayers.readAll(id, (done, total, n) => {
+            if (Date.now() - last < 150 && done < total) return; last = Date.now();
+            toast(`Reading ${l.label}…`, { busy: true, sub: `${done.toLocaleString()} of ${total.toLocaleString()} tiles · ${n.toLocaleString()} features`, progress: done / total });
+        });
+        const src = JoinerSources.parseJSON(JSON.stringify({ type: 'FeatureCollection', features: [] }), l.label);
+        src.rows = fc.features.map(f => ({ ...f.properties })); src.geoms = fc.features.map(f => f.geometry);
+        src.headers = [...new Set(src.rows.slice(0, 2000).flatMap(r => Object.keys(r)))];
+        src.fromLayer = id; src.units = l.units || null;
+        await JoinerSources.finishSource(src);
+        toast(`Matching ${src.rows.length.toLocaleString()} features`, { busy: true, sub: 'Using the GeoJSON geometry' });
+        await nextFrame();
+        const q = new URLSearchParams(location.search); q.set('layerdata', id); q.delete('url'); q.delete('airtable');
+        history.replaceState(null, '', location.pathname + '?' + q.toString().replace(/%2C/g, ',') + location.hash);
+        await useSource(src);
+        CityLayers.counted(id);
+        if ($('load-dialog').open) $('load-dialog').close();
+        if (await autoMatch()) return;
+        const placed = (S.rowArea || []).filter(a => a != null).length;
+        toast(`Loaded ${src.rows.length.toLocaleString()} features from ${l.label}`, { sub: `${placed.toLocaleString()} placed in ${shortLabel(S.layers.get(S.layerId))}${l.id === 'businesses' ? ' · each is an address: color by the Total of n for businesses' : ''}`, ms: 7000 });
+    } catch (e) {
+        console.error(e); toast(`Couldn't read ${l.label}`, { sub: e.message, ms: 7000 });
+    } finally { layerBusy = false; }
+}
+async function loadLink(url, { name = null, layer = null } = {}) {
     url = String(url || '').trim();
     if (!url) { linkStatus('Paste a link to a CSV, a Google Sheet or a DataSF dataset.', 'err'); return; }
     if (linkBusy) return;
@@ -2628,11 +2998,16 @@ async function loadLink(url) {
             if (st === 'fetch') step(`Loading ${what}…`, [info.page > 1 ? `page ${info.page}` : '', info.rows ? `${info.rows.toLocaleString()} rows so far` : '', info.bytes ? mb(info.bytes) : ''].filter(Boolean).join(' · ') || new URL(url).host);
             else if (st === 'locate') step('Finding locations', `${Math.round(info * 100)}%`, info);
         } });
+        src.fromLayer = layer || window.CityLayers?.idForUrl?.(url) || null;
+        if (!name && src.fromLayer) name = CityLayers.byId(src.fromLayer)?.label;
+        if (name) src.name = name;
+        if (src.fromLayer) src.units = CityLayers.byId(src.fromLayer)?.units || null;
         step(`Matching ${src.rows.length.toLocaleString()} rows`, src.geomFrom ? `Using the ${src.geomFrom}` : 'Looking for a column that names areas');
         await nextFrame();
-        const q = new URLSearchParams(location.search); q.set('url', url); q.delete('airtable');
+        const q = new URLSearchParams(location.search); q.set('url', url); q.delete('airtable'); q.delete('layerdata');
         history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash);
         await useSource(src);
+        if (src.fromLayer) CityLayers.counted(src.fromLayer);
         linkStatus('');
         if ($('load-dialog').open) $('load-dialog').close();
         if (await autoMatch()) return;
@@ -2651,8 +3026,8 @@ function atStatus(msg, kind = '') { const el = $('at-status'); el.textContent = 
 async function loadAirtable(link, { include = [], skipLinks = [], keep = false } = {}) {
     if (atBusy) return;
     const tok = $('at-token').value.trim() || AT().token.get();
-    if (!link) { atStatus('Paste a link to an Airtable view (or table).', 'err'); return; }
     if (!tok) { atStatus('Paste your personal access token.', 'err'); $('at-token-row').hidden = false; $('at-token').focus(); return; }
+    if (!link) { AT().token.set(tok); if ($('at-browse').hidden) browseAirtable(); return; }
     atBusy = true; $('at-load').disabled = true;
     atStatus('Loading from Airtable…');
     const t0 = performance.now(), secs = () => ((performance.now() - t0) / 1000).toFixed(1) + 's';
@@ -2672,7 +3047,7 @@ async function loadAirtable(link, { include = [], skipLinks = [], keep = false }
         await nextFrame();
         const src = JoinerSources.finishSource(raw);
         AT().token.set(tok); $('at-token').value = '';
-        const q = new URLSearchParams(location.search); q.set('airtable', AT().linkFor(src.airtable)); q.delete('url');
+        const q = new URLSearchParams(location.search); q.set('airtable', AT().linkFor(src.airtable)); q.delete('url'); q.delete('layerdata');
         history.replaceState(null, '', location.pathname + '?' + q.toString() + location.hash);
         step(`Placing ${src.rows.length.toLocaleString()} rows in ${shortLabel(S.layers.get(S.layerId))}…`, src.geomFrom ? `Using the ${src.geomFrom}` : 'Matching by column');
         await nextFrame();
@@ -2702,7 +3077,8 @@ function renderBrowse(c, refreshing) {
     if (!c) { box.innerHTML = '<p class="hint loading">Loading the bases this token can open</p>'; return; }
     const cur = S.src?.airtable?.table;
     box.innerHTML = (c.bases.length ? c.bases.map(b => `<details class="at-base" data-base="${b.id}"${open.has(b.id) ? ' open' : ''}><summary>${esc(b.name)}${b.tables ? ` <span class="why">${b.tables.length} table${b.tables.length === 1 ? '' : 's'}</span>` : ''}</summary><ul class="at-tables">`
-        + (b.tables ? b.tables.map(t => `<li><button type="button" class="linkish" data-table="${t.id}"${cur === t.id ? ' aria-current="true"' : ''}>${esc(t.name)}</button> <span class="why">${t.fields} fields</span></li>`).join('')
+        + (b.tables ? b.tables.map(t => `<li><button type="button" class="linkish" data-table="${t.id}"${cur === t.id ? ' aria-current="true"' : ''}>${esc(t.name)}</button> <span class="why">${t.fields} fields</span>`
+            + (t.views.length > 1 ? `<span class="at-views">${t.views.map(v => `<button type="button" class="linkish" data-table="${t.id}" data-view="${v.id}">${esc(v.name)}</button>`).join(' · ')}</span>` : '') + '</li>').join('')
             : b.error ? `<li class="hint err">${esc(b.error)}</li>` : '<li class="hint loading">Loading tables</li>')
         + '</ul></details>').join('')
         : '<p class="hint">This token can’t open any bases. Add bases to it under Access on the token’s page.</p>')
@@ -2727,7 +3103,7 @@ function browseAirtable() {
         if (e.target.closest('#at-refresh')) { startCatalog(tok, { force: true }); renderBrowse(AT().readCatalog(tok), true); return; }
         const b = e.target.closest('button[data-table]'); if (!b) return;
         const base = b.closest('details').dataset.base;
-        loadAirtable({ base, table: b.dataset.table, view: null });
+        loadAirtable({ base, table: b.dataset.table, view: b.dataset.view || null });
         box.hidden = true; $('at-browse-btn').textContent = 'Show other tables';
     };
 }
@@ -2769,7 +3145,7 @@ function renderAirtable() {
 
 function saveSnapshot() {
     const snap = JoinerSources.makeSnapshot(S.src, { layerId: S.layerId, keyCols: S.keyCols, metric: S.metric, palette: S.palette, rowStyle: S.rowStyle, labelSize: S.labelSize, revealAll: S.revealAll, labelColor: S.labelColor, classMethod: S.classMethod, classLog: S.classLog, outline: S.outline, pointSize: S.pointSize, hexPointSize: S.hexPointSize, pointStyle: S.pointStyle, look: S.fileLook, hex: S.hex, areaOrder: S.areaOrder, hideEmpty: S.hideEmpty,
-        labels: { fields: S.labels, prefix: S.prefix, prefixZoom: S.prefixZoom } });
+        labels: { fields: S.labels, prefix: S.prefix, prefixZoom: S.prefixZoom }, cityLayers: window.CityLayers ? CityLayers.list() : [], cityLayerCats: window.CityLayers ? CityLayers.cats : {} });
     const blob = new Blob([JSON.stringify(snap)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2800,6 +3176,13 @@ function wireUI() {
     });
     $('poly-choose').onclick = () => { $('poly-dialog').close(); $('poly-input').click(); };
     $('poly-dialog').addEventListener('click', e => { if (e.target === $('poly-dialog')) $('poly-dialog').close(); });
+    $('upload-name').onchange = async e => {
+        const meta = S.layers.get(S.layerId);
+        if (!meta?.uploaded) return;
+        useUploadedName(meta, e.target.value || null);
+        renderTabs();
+        await setLayer(meta.id);
+    };
     $('poly-input').onchange = e => { const f = e.target.files[0]; if (f) addPolygonLayer(f); e.target.value = ''; };
     // Opening the menu on an inactive tab switches to that tab, even if the same set is picked again.
     $('tabs').addEventListener('mousedown', e => {
@@ -2837,7 +3220,18 @@ function wireUI() {
         refresh();
     };
     $('clear-btn').onclick = clearFile;
-    $('at-form').onsubmit = e => { e.preventDefault(); loadAirtable(AT().parseLink($('at-url').value)); };
+    // a token alone opens the list of bases and tables; a link or a path (app…/tbl…/viw…) opens that one
+    $('at-form').onsubmit = e => {
+        e.preventDefault();
+        const typed = $('at-url').value.trim(), link = AT().parseLink(typed), tok = $('at-token').value.trim();
+        if (typed && !link) { atStatus('That doesn’t look like an Airtable link or path (it should have app… in it).', 'err'); return; }
+        if (link) { loadAirtable(link); return; }
+        if (tok) { AT().token.set(tok); $('at-token').value = ''; renderAirtable(); }
+        if (!AT().token.get()) { atStatus('Paste your personal access token.', 'err'); $('at-token').focus(); return; }
+        atStatus('');
+        if ($('at-browse').hidden) browseAirtable();
+    };
+    $('ld-drive').onclick = loadDrive;
     $('link-form').onsubmit = e => { e.preventDefault(); loadLink($('link-url').value); };
     $('at-forget').onclick = () => { AT().token.set(''); AT().forgetCatalog(); $('at-browse').hidden = true; renderAirtable(); atStatus('Token forgotten.'); };
     // Read the bases and tables in the background as soon as there's a token: remembered, or pasted.
@@ -2989,6 +3383,7 @@ function wireUI() {
         addEventListener('pointermove', move); addEventListener('pointerup', up);
     });
     $('areas-toggle').onclick = () => { S.showAreas = !S.showAreas; applyAreasVisible(); };
+    $('density-toggle').onclick = () => { S.densityPref[S.layerId] = !densityActive(); joined = null; recompute(); };
     $('features-toggle').onclick = () => setFeaturesVisible(!S.basemap.points);
     $('lcolor-seg').onclick = e => {
         const b = e.target.closest('button'); if (!b) return;
@@ -3001,6 +3396,7 @@ function wireUI() {
         applyStreetColor();
     };
     $('row-color').onchange = e => { S.rowStyle.colorBy = e.target.value; updateRowLayer(); renderFormatFeatures(); };
+    $('row-swatches').onclick = e => { const b = e.target.closest('[data-swatch]'); if (!b) return; S.rowStyle.color = b.dataset.swatch; applyPalette(); renderFormatFeatures(); renderLegend(); };
     $('row-label-chips').onclick = e => {
         const b = e.target.closest('.chip'); if (!b) return;
         const c = b.dataset.col, l = S.rowStyle.labels;
@@ -3073,6 +3469,9 @@ function wireUI() {
     // The pinned card: hover it to scroll; ✕ or Esc closes it.
     $('rowcard').addEventListener('click', e => { if (e.target.closest('.card-x')) pinRowCard(null); });
     $('legend').addEventListener('click', e => {
+        const dp = e.target.closest('[data-dpal]');
+        if (dp) { setDensityPalette(dp.dataset.dpal); return; }
+        if (e.target.closest('[data-dflip]')) { setDensityPalette(null, !S.densityFlip); return; }
         if (!e.target.closest('.lg-fold')) return;
         S.legendCompact = !S.legendCompact; store.set('legendCompact', S.legendCompact); renderLegend();
     });
